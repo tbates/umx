@@ -230,15 +230,20 @@ test_that("GFI, AGFI, PGFI, and residual indices match lavaan on misspecified an
 	expect_equal(f_raw$CRMR, sqrt(mean(c(OpenMx::vech(cov2cor(O_raw) - cov2cor(E_raw)), bollen_m)^2)))
 	expect_equal(f_raw$SRMR, sqrt(mean(c(OpenMx::vech((O_raw - E_raw) / sqrt(diag(O_raw) %*% t(diag(O_raw)))), bentler_m)^2)))
 
-	# Correlation-matrix data does not error in xmuResiduals
+	# Correlation-matrix data does not error in xmuResiduals.
+	# CSOLNP: SLSQP stalls (status 6) on this cor fit under OpenMx 2.22.11,
+	# leaving platform-dependent values; CSOLNP converges everywhere.
+	oldOpt = umx_set_optimizer(silent = TRUE)
+	on.exit(umx_set_optimizer(oldOpt, silent = TRUE), add = TRUE)
 	m_cor = umxRAM("cor_ex",
 		data = mxData(cor(demoOneFactor), type = "cor", numObs = 500),
 		umxPath("G", to = v),
 		umxPath(var = v),
 		umxPath(var = "G", fixedAt = 1),
-		autoRun = FALSE
+		autoRun = FALSE, optimizer = "CSOLNP"
 	)
-	m_cor = suppressWarnings(mxRun(m_cor, silent = TRUE))
+	m_cor = mxRun(m_cor, silent = TRUE)
+	expect_equal(m_cor$output$status$code, 0)
 	f_cor = umxFitIndices(m_cor, set = c("CRMR", "GFI", "AGFI", "PGFI"))
 	expect_true(is.finite(f_cor$CRMR) && f_cor$CRMR < 0.02)
 	expect_true(is.finite(f_cor$GFI) && f_cor$GFI > 0.98 && f_cor$GFI < 1)

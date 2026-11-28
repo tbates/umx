@@ -1,6 +1,7 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* FIXED: `umxFitIndices()` aligns observed matrices and means to expected order (SRMR/AGFI were wrong whenever data order differed from manifest order), corrects the GFI trace formula to Joreskog & Sorbom (1984), and fixes mean-residual truncation plus `type="cor"` crashes.
 * NEW: `umx_table_collate()` stacks tables from separate `umxCompare()` calls. `"init"` starts the store, each later `umxCompare()` appends its rows (including `silent = TRUE`), and `"show"` prints the stack. The first table fixes the columns and the engine (ML, MLR, or WLS). A later table that does not match is refused. Delta AIC stays the value from the call that made the row.
 * NEW: `umxPlotACE()`, `umxPlotCP()`, and `umxPlotIP()` take `uncertainty = c("none", "SE", "CI")` (default `"none"`), matching the RAM plot vocabulary. `"none"` shows intervals already stored on the model (nothing computed); `"SE"` shows delta-method standard errors computed on the fly; `"CI"` shows intervals already stored on the model (nothing computed). `SEstyle` is deprecated (maps to `"SE"`).
 * FIXED: only via SEstyle, but SE divided a half-width by 3.92 not 1.96.
