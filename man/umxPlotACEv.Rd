@@ -12,6 +12,7 @@ umxPlotACEv(
   means = FALSE,
   std = TRUE,
   strip_zero = TRUE,
+  format = c("current", "graphviz", "DiagrammeR"),
   ...
 )
 }
@@ -27,6 +28,8 @@ umxPlotACEv(
 \item{std}{Whether to standardize the model (default = FALSE)}
 
 \item{strip_zero}{Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)}
+
+\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
 
 \item{...}{Additional (optional) parameters}
 }

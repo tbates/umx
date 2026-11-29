@@ -537,6 +537,7 @@ umxPlotSimplex <- function(x = NA, file = "name", digits = 2, means = FALSE, std
 	if(format != "current"){
 		tmp = umx_set_plot_format(silent=TRUE)
 		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
 		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
 		umx_set_plot_format(tmp)
 	}else{

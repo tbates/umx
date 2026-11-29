@@ -148,3 +148,59 @@ test_that("graphviz selection edge uses double quotes", {
 	expect_false(any(grepl("dir='none'", lines, fixed = TRUE)))
 	expect_true(any(grepl("EA -> EA [", lines, fixed = TRUE)))
 })
+
+test_that("plot honors format for ACEcov models", {
+	data(twinData)
+	selDVs = c("bmi")
+	selCovs = c("ht")
+	selVars = umx_paste_names(c(selDVs, selCovs), sep = "", suffixes = 1:2)
+	mzData = subset(twinData, zyg == 1, selVars)[1:80, ]
+	dzData = subset(twinData, zyg == 3, selVars)[1:80, ]
+	m1 = umxACEcov(selDVs = selDVs, selCovs = selCovs, dzData = dzData,
+		mzData = mzData, sep = "")
+	oldFormat = umx_set_plot_format(silent = TRUE)
+	on.exit(umx_set_plot_format(oldFormat), add = TRUE)
+	umx_set_plot_format("DiagrammeR")
+	d = plot(m1, format = "graphviz", file = NA)
+	expect_true(startsWith(d, "digraph"))
+	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
+	expect_error(plot(m1, format = "bogus", file = NA), "should be one of")
+})
+
+test_that("plot honors format for ACEv models", {
+	data(twinData)
+	mzData = twinData[twinData$zygosity %in% "MZFF", ]
+	dzData = twinData[twinData$zygosity %in% "DZFF", ]
+	m1 = umxACEv(selDVs = "bmi", sep = "", dzData = dzData, mzData = mzData)
+	oldFormat = umx_set_plot_format(silent = TRUE)
+	on.exit(umx_set_plot_format(oldFormat), add = TRUE)
+	umx_set_plot_format("DiagrammeR")
+	d = plot(m1, format = "graphviz", file = NA)
+	expect_true(startsWith(d, "digraph"))
+	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
+	expect_error(plot(m1, format = "bogus", file = NA), "should be one of")
+})
+
+test_that("plot honors format for ACE_DE models", {
+	data(twinData)
+	htCut = as.numeric(quantile(c(twinData$ht1, twinData$ht2), 0.2, na.rm = TRUE))
+	wtCut = as.numeric(quantile(c(twinData$wt1, twinData$wt2), 0.2, na.rm = TRUE))
+	clinic = twinData
+	clinic$ht1[!is.na(clinic$ht1) & clinic$ht1 < htCut] = htCut
+	clinic$ht2[!is.na(clinic$ht2) & clinic$ht2 < htCut] = htCut
+	clinic$wt1[!is.na(clinic$wt1) & clinic$wt1 < wtCut] = wtCut
+	clinic$wt2[!is.na(clinic$wt2) & clinic$wt2 < wtCut] = wtCut
+	prep = umx_make_double_entry_data(clinic, cols = list(ht = htCut, wt = wtCut), sep = "")
+	mzData = prep[prep$zygosity %in% "MZFF", ]
+	dzData = prep[prep$zygosity %in% "DZFF", ]
+	m1 = umxACE_DE(selDVs = c("ht_cont", "ht_cens", "wt_cont", "wt_cens"),
+		sep = "", mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "yes", censorCuts = c(ht = htCut, wt = wtCut))
+	oldFormat = umx_set_plot_format(silent = TRUE)
+	on.exit(umx_set_plot_format(oldFormat), add = TRUE)
+	umx_set_plot_format("DiagrammeR")
+	d = plot(m1, format = "graphviz", file = NA)
+	expect_true(startsWith(d, "digraph"))
+	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
+	expect_error(plot(m1, format = "bogus", file = NA), "should be one of")
+})

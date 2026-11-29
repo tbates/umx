@@ -1019,13 +1019,15 @@ xmu_ace_de_release_binary_v1 <- function(model, vtotIndices) {
 #' @param std Whether to standardize the model (default is TRUE).
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE).
 #' @param showFixed Whether to draw fixed parameters (default = FALSE).
+#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
 #' @param ... Additional (optional) parameters passed to `xmu_dot_maker()`.
 #' @return - optionally returns the dot code string.
 #' @export
 #' @family Plotting functions
 #' @seealso - [plot()], [umxSummary()], [umxACE_DE()]
 #' @references <https://github.com/tbates/umx>
-umxPlotACE_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, showFixed = FALSE, ...) {
+umxPlotACE_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, showFixed = FALSE, format = c("current", "graphviz", "DiagrammeR"), ...) {
+	format = match.arg(format)
 	model = x
 	if(std){ model = xmu_standardize_ACE(model) }
 
@@ -1098,7 +1100,17 @@ umxPlotACE_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std 
 		preOut, out$str, same, top, bottom, "\n}"
 	)
 
-	xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
+	if(format != "current"){
+		tmp = umx_set_plot_format(silent=TRUE)
+		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		umx_set_plot_format(tmp)
+		if(res$visible) res$value else invisible(res$value)
+	}else{
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		if(res$visible) res$value else invisible(res$value)
+	}
 }
 
 #' @rdname umxPlotACE_DE

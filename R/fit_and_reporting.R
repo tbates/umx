@@ -3596,6 +3596,7 @@ plot.MxModel <- function(x = NA, std = FALSE, fixed = TRUE, means = TRUE, digits
 		if(format != "current"){
 			tmp = umx_set_plot_format(silent=TRUE)
 			umx_set_plot_format(format)
+			on.exit(umx_set_plot_format(tmp), add = TRUE)
 			res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
 			umx_set_plot_format(tmp)
 			if(res$visible) res$value else invisible(res$value)
@@ -3716,6 +3717,7 @@ umxPlotACE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = T
 	if(format != "current"){
 		tmp = umx_set_plot_format(silent=TRUE)
 		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
 		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
 		umx_set_plot_format(tmp)
 		if(res$visible) res$value else invisible(res$value)
@@ -3741,6 +3743,7 @@ plot.MxModelACE <- umxPlotACE
 #' @param means Whether to show means paths (default is FALSE). A non-ace label `name_rRcC` is drawn to `name_varC`, and the column index keeps every digit, so `expMean_r10c3` goes to `expMean_var3` and `expMean_r1c10` goes to `expMean_var10`.
 #' @param std Whether to standardize the model (default is TRUE)
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE) 
+#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
 #' @param ... Additional (optional) parameters
 #' @return - optionally return the dot code
 #' @export
@@ -3766,7 +3769,8 @@ plot.MxModelACE <- umxPlotACE
 #' plot(m1)
 #' plot(m1, std = FALSE) # don't standardize
 #' }
-umxPlotACEcov <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, ...) {
+umxPlotACEcov <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, format = c("current", "graphviz", "DiagrammeR"), ...) {
+	format = match.arg(format)
 	model = x # just to be clear that x is a model
 
 	if(!inherits(x, "MxModelACEcov")){
@@ -3840,7 +3844,17 @@ umxPlotACEcov <- function(x = NA, file = "name", digits = 2, means = FALSE, std 
 		rankA,
 		rankCE, "\n}", sep=""
 	)
-	xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
+	if(format != "current"){
+		tmp = umx_set_plot_format(silent=TRUE)
+		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		umx_set_plot_format(tmp)
+		if(res$visible) res$value else invisible(res$value)
+	}else{
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		if(res$visible) res$value else invisible(res$value)
+	}
 } # end umxPlotACEcov
 
 #' @export
@@ -4141,6 +4155,7 @@ umxPlotCP <- function(x = NA, means = FALSE, std = TRUE, digits = 2, showFixed =
 	if(format != "current"){
 		tmp = umx_set_plot_format(silent=TRUE)
 		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
 		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
 		umx_set_plot_format(tmp)
 		if(res$visible) res$value else invisible(res$value)
@@ -4284,6 +4299,7 @@ umxPlotIP <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TR
 	if(format != "current"){
 		tmp = umx_set_plot_format(silent=TRUE)
 		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
 		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
 		umx_set_plot_format(tmp)
 	}else{

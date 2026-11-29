@@ -593,6 +593,7 @@ umxPlotDoC <- function(x = NA, means = FALSE, std = FALSE, digits = 2, showFixed
 	if(format != "current"){
 		tmp = umx_set_plot_format(silent=TRUE)
 		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
 		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
 		umx_set_plot_format(tmp)
 	}else{
