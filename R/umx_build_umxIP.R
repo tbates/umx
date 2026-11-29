@@ -155,8 +155,10 @@ umxIP <- function(name = "IP", selDVs, dzData, mzData, sep = NULL, nFac = c(a=1,
 		if("tbl" %in% class(data)){
 			data = as.data.frame(data)
 		}
-		mzData = data[data[,zyg] %in% ifelse(is.null(mzData), "DZ", mzData), ]
-		dzData = data[data[,zyg] %in% ifelse(is.null(dzData), "DZ", dzData), ]
+		if (is.null(mzData)) { mzData = "MZ" }
+		if (is.null(dzData)) { dzData = "DZ" }
+		mzData = data[data[,zyg] %in% mzData, ]
+		dzData = data[data[,zyg] %in% dzData, ]
 	}else{
 		# avoid ingesting tibbles
 		if("tbl" %in% class(mzData)){

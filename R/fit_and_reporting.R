@@ -4889,9 +4889,15 @@ umxExpCov <- function(object, latents = FALSE, manifests = TRUE, digits = NULL, 
 	}
 	if(umx_is_RAM(object)){
 		if(manifests & !latents){
-			thisFit = paste0(object$name, ".fitfunction")
-			expCov  = attr(object$output$algebras[[thisFit]], "expCov")
-			dimnames(expCov) = list(manifestNames, manifestNames)
+			# Backend values follow manifestVars; label AND order them as the
+			# data (assigning data-order names positionally mislabels them).
+			est = mxGetExpected(object, "covariance")
+			ed = colnames(est)
+			if (!is.null(ed) && all(manifestNames %in% ed)) {
+				expCov = est[manifestNames, manifestNames, drop = FALSE]
+			} else {
+				expCov = est
+			}
 		} else {
 			A = mxEval(A, object)
 			S = mxEval(S, object)
@@ -4964,14 +4970,19 @@ umxExpMeans <- function(model, manifests = TRUE, latents = NULL, digits = NULL){
 		# TODO should a function called expMeans get expected means for latents... why not.
 		stop("Haven't thought about getting means for latents yet... Bug me about it :-)")
 	}
-	expMean = attr(model$output$algebras[[paste0(model$name, ".fitfunction")]], "expMean")
-	
+	estMean = mxGetExpected(model, "means")
+
 	if(model$data$type == "raw"){
 		manifestNames = names(model$data$observed)
 	} else {
 		manifestNames = dimnames(model$data$observed)[[1]]
 	}
-	dimnames(expMean) = list("mean", manifestNames)
+	md = colnames(estMean)
+	if (!is.null(md) && all(manifestNames %in% md)) {
+		expMean = estMean[, manifestNames, drop = FALSE]
+	} else {
+		expMean = estMean
+	}
 	if(!is.null(digits)){
 		expMean = round(expMean, digits)
 	}

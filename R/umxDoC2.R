@@ -31,8 +31,10 @@ umxDoC2 <- function (name = "DoC", var1Indicators, var2Indicators,covar=NULL, mz
         data = umx_scale_wide_twin_data(data=data, varsToScale = c(var1Indicators, var2Indicators),sep=sep, twins=1:2)
       } 
 
-      mzData = data[data[, zyg] %in% ifelse(is.null(mzData), "MZ", mzData), ]
-      dzData = data[data[, zyg] %in% ifelse(is.null(dzData), "DZ", dzData), ]
+      if (is.null(mzData)) { mzData = "MZ" }
+      if (is.null(dzData)) { dzData = "DZ" }
+      mzData = data[data[, zyg] %in% mzData, ]
+      dzData = data[data[, zyg] %in% dzData, ]
 
     } else {
       if ("tbl" %in% class(mzData)) {

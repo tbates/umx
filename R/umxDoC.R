@@ -324,8 +324,10 @@ umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, d
 	  if ("tbl" %in% class(data)) {
 	    data = as.data.frame(data)
 	  }
-	  mzData = data[data[, zyg] %in% ifelse(is.null(mzData),"MZ", mzData), ]
-	  dzData = data[data[, zyg] %in% ifelse(is.null(dzData),"DZ", dzData), ]
+	  if (is.null(mzData)) { mzData = "MZ" }
+	  if (is.null(dzData)) { dzData = "DZ" }
+	  mzData = data[data[, zyg] %in% mzData, ]
+	  dzData = data[data[, zyg] %in% dzData, ]
 	} else {
 	  if ("tbl" %in% class(mzData)) {
 	    mzData = as.data.frame(mzData)
