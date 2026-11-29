@@ -207,7 +207,10 @@ umxSexLim <- function(name = "sexlim", selDVs, mzmData, dzmData, mzfData, dzfDat
 	# * Male-Female correlations in DZO group between A (or C) factors (Rao/Rco) FREE
 
 	nSib = 2 # Number of siblings in a twin pair
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs= selDVs, sep = sep, dzData = dzmData, mzData = mzmData, enforceSep = TRUE, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 
 	# Auto-name ADE version
 	if(name == "sexlim"){

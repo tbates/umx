@@ -149,7 +149,10 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 			dzData = as.data.frame(dzData)
 		}
 	}
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs=selDVs, dzData = dzData, mzData = mzData, optimizer = optimizer, sep = sep, nSib = nSib)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 
 	selDVs  = umx_paste_names(selDVs , sep = sep, suffixes = 1:nSib)
 	selDefs = umx_paste_names(selDefs, sep = sep, suffixes = 1:nSib)

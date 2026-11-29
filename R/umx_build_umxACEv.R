@@ -275,7 +275,10 @@ umxACEv <- function(name = "ACEv", selDVs, selCovs = NULL, sep = NULL, dzData, m
 		}
 	}
 
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs= selDVs, sep = sep, dzData = dzData, mzData = mzData, enforceSep = TRUE, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	
 	selVars = tvars(selDVs, sep = sep, suffixes= 1:nSib)
 	nVar    = length(selVars)/nSib; # Number of dependent variables ** per INDIVIDUAL ( so times-2 for a family) **

@@ -396,7 +396,10 @@ umxACE <- function(name = "ACE", selDVs, selCovs = NULL, dzData= NULL, mzData= N
 		}
 	}
 
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs= selDVs, sep = sep, dzData = dzData, mzData = mzData, enforceSep = FALSE, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 		
 	# nSib = 2, equateMeans = TRUE, verbose = verbose
 
@@ -894,8 +897,11 @@ umxACEcov <- function(name = "ACEcov", selDVs, selCovs, dzData, mzData, sep = NU
 		stop("type not support in umxACEcov yet, sorry...")
 	}
 
+	oldOptimizer = NULL
 	if(!is.null(optimizer)){
+		oldOptimizer = umx_set_optimizer(silent = TRUE)
 		umx_set_optimizer(optimizer)
+		on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	}
 	if(dzCr == .25 && name == "ACEcov"){
 		name = "ADEcov"

@@ -237,7 +237,10 @@ umxCP <- function(name = "CP", selDVs, selCovs=NULL, dzData= NULL, mzData= NULL,
 			dzData = as.data.frame(dzData)
 		}
 	}
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs= selDVs, dzData = dzData, mzData = mzData, enforceSep = TRUE, sep = sep, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	
 	# New-style build-block: Expand var names if necessary and make the basic components of a twin model
 	selVars   = xmu_twin_upgrade_selDvs2SelVars(selDVs = selDVs, sep = sep, nSib= nSib)

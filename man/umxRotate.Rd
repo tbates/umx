@@ -48,6 +48,7 @@ Other Reporting functions:
 \code{\link[=umxExpCov]{umxExpCov()}},
 \code{\link[=umxExpMeans]{umxExpMeans()}},
 \code{\link[=umxFitIndices]{umxFitIndices()}},
-\code{\link[=umxSummaryACE_DE]{umxSummaryACE_DE()}}
+\code{\link[=umxSummaryACE_DE]{umxSummaryACE_DE()}},
+\code{\link[=umx_tidy]{umx_tidy()}}
 }
 \concept{Reporting functions}

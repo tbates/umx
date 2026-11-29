@@ -681,8 +681,11 @@ umxRun <- function(model, tryHard = c( "yes", "no", "ordinal", "search", "auto")
 	# =================
 	# = Set optimizer =
 	# =================
+	oldOptimizer = NULL
 	if(!is.null(optimizer)){
+		oldOptimizer = umx_set_optimizer(silent = TRUE)
 		umx_set_optimizer(optimizer)
+		on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	}
 
 	if(setLabels){

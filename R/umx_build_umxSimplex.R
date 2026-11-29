@@ -108,7 +108,10 @@ umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equ
 	# TODO: modernize
 	tryHard = match.arg(tryHard)
 	nSib = 2
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs = selDVs, dzData = dzData, mzData = mzData, enforceSep = TRUE, sep = sep, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	nVar = length(selDVs) # enforce sep means these are known to be base names
 	# Expand var names
 	selVars = umx_paste_names(selDVs, sep = sep, suffixes = 1:2)

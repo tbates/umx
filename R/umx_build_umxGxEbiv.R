@@ -71,7 +71,12 @@
 umxGxEbiv <- function(name = "GxEbiv", selDVs, selDefs, dzData, mzData, sep = NULL, lboundACE = 0, lboundM = NA, dropMissingDef = FALSE, autoRun = getOption("umx_auto_run"), tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
 	tryHard = match.arg(tryHard)
 	nSib = 2
-	if(!is.null(optimizer)){umx_set_optimizer(optimizer)}
+	oldOptimizer = NULL
+	if(!is.null(optimizer)){
+		oldOptimizer = umx_set_optimizer(silent = TRUE)
+		umx_set_optimizer(optimizer)
+		on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
+	}
 	if(!is.null(sep)){
 		if(length(sep) > 1){
 			stop("sep should be just one word, like '_T'. I will add 1 and 2 afterwards... \n", 
