@@ -239,5 +239,25 @@ test_that("testing Rsw data", {
 	 expect_false(is.na(sMx$RMSEA[1]))
  })
 
+test_that("umxRAM restores the global optimizer", {
+	oldDefault = umx_set_optimizer(silent = TRUE)
+	on.exit(umx_set_optimizer(oldDefault, silent = TRUE), add = TRUE)
+	umx_set_optimizer("SLSQP", silent = TRUE)
+	data(demoOneFactor)
+	m = umxRAM("t", data = demoOneFactor[, 1:2],
+		umxPath("g", to = c("x1", "x2")),
+		umxPath(v.m. = c("x1", "x2")),
+		umxPath(v1m0 = "g"),
+		optimizer = "CSOLNP", autoRun = FALSE)
+	expect_equal(umx_set_optimizer(silent = TRUE), "SLSQP")
+	umx_set_optimizer("CSOLNP", silent = TRUE)
+	m = umxRAM("t", data = demoOneFactor[, 1:2],
+		umxPath("g", to = c("x1", "x2")),
+		umxPath(v.m. = c("x1", "x2")),
+		umxPath(v1m0 = "g"),
+		optimizer = "SLSQP", autoRun = FALSE)
+	expect_equal(umx_set_optimizer(silent = TRUE), "CSOLNP")
+})
+
 
 
