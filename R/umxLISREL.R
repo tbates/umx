@@ -97,8 +97,11 @@ umxLISREL <- function(model = NA, ..., data = NULL, manifestVars = NULL, latentV
 	# =================
 	# = Set optimizer =
 	# =================
+	oldOptimizer = NULL
 	if(!is.null(optimizer)){
+		oldOptimizer = umx_set_optimizer(silent = TRUE)
 		umx_set_optimizer(optimizer)
+		on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	}
 	if(!is.null(group)){
 		if(!inherits(data, "data.frame")){

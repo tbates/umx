@@ -64,9 +64,12 @@ umxDoC2 <- function (name = "DoC", var1Indicators, var2Indicators,covar=NULL, mz
     mzData = xmu_make_mxData(mzData, manifests = selVars, fullCovs = indVar)
     dzData = xmu_make_mxData(dzData, manifests = selVars, fullCovs = indVar)
 
+      oldOptimizer = NULL
+      oldOptimizer = umx_set_optimizer(silent = TRUE)
       xmu_twin_check(selDVs = c(var1Indicators, var2Indicators), 
                    sep = sep, dzData = dzData, mzData = mzData, enforceSep = TRUE, 
                    nSib = nSib, optimizer = optimizer)
+      on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 
 
     # Lambda FacLoad - factor loadings from the latent true scores or common pathways to the observed variables

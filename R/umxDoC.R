@@ -344,7 +344,10 @@ umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, d
 	meanStarts = colMeans(mzData[, selVars[1:nVar]], na.rm = TRUE) # grab means using twin 1
 	mzData = xmu_make_mxData(mzData, manifests = selVars)
 	dzData = xmu_make_mxData(dzData, manifests = selVars)
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	xmu_twin_check(selDVs= c(var1Indicators,var2Indicators), sep = sep, dzData = dzData, mzData = mzData, enforceSep = TRUE, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 
 	# ========================
 	# = Make Factor Loadings =

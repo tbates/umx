@@ -120,11 +120,14 @@ umxMRDoC <- function(data = NULL, pheno, prss = NULL, mzData = NULL, dzData = NU
 			vnamesAll = tvars(c(pheno, prss), sep = sep, suffixes = seq_len(nSib))
 
 			if (!sketch){
+				oldOptimizer = NULL
+				oldOptimizer = umx_set_optimizer(silent = TRUE)
 				xmu_twin_check(
 					selDVs = c(pheno, prss),
 					sep = sep, dzData = dzData, mzData = mzData, enforceSep = TRUE,
 					nSib = nSib, optimizer = optimizer
 					)
+				on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 
 		# Find ordinal variables
 		colTypes = umx_is_ordered(xmu_extract_column(mzData, vnamesAll),
