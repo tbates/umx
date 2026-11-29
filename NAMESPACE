@@ -594,7 +594,8 @@ importFrom(stats,
   setNames,
   terms,
   update,
-  var
+  var,
+  vcov
 )
 importFrom(utils,
   adist,

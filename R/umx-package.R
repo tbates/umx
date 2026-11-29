@@ -86,7 +86,7 @@
 #' @importFrom stats confint cor cov cov.wt cov2cor df lm cor.test dnorm pnorm reshape
 #' @importFrom stats logLik na.exclude na.omit pchisq pf qchisq predict
 #' @importFrom stats qnorm quantile reformulate residuals rnorm runif sd
-#' @importFrom stats setNames update var delete.response terms model.frame fitted
+#' @importFrom stats setNames update var delete.response terms model.frame fitted vcov
 #' @importFrom utils combn data flush.console read.table txtProgressBar
 #' @importFrom utils globalVariables write.table packageVersion
 #' @importFrom utils browseURL install.packages str read.csv read.delim capture.output
@@ -301,7 +301,11 @@ utils::globalVariables(c(
 	# Used in umxLGCM (mxAlgebra cross-model refs and plot aes mappings)
 	'top.rate', 'top.mid', 'top.CovLat_MZ', 'top.CovLat_DZ', 'top.CovLat_SIB',
 	'top.Vtil', 'top.VsObs', 'top.MeanLat_tilde',
-	'age', 'y', 'group'
+	'age', 'y', 'group',
+
+	# umxRAM selection algebras/constraints (mxAlgebra NSE symbols)
+	'sel_e', 'sel_I', 'sel_E', 'popVar_sel', 'popVar_sel_target',
+	'impCov_sel_vech', 'popCov_sel_vech'
 	
 ))
 
