@@ -162,3 +162,19 @@ test_that("umxSummaryCP uncertainty shows stored, computed, and SE intervals", {
 	seExplained = any(grepl("umxSummary note", seMsg, fixed = TRUE))
 	expect_true(seShown || seExplained)
 })
+
+test_that("umxCP vector boundDiag length is checked against diag(a_cp)", {
+	data(GFF)
+	# Correct-length vector: bounds land on common and specific diagonals
+	m1 = umxCP(selDVs = c("gff", "fc"), sep = "_T", nFac = 2, data = GFF, zyg = "zyg_2grp",
+		autoRun = FALSE, addCI = FALSE, boundDiag = c(0.1, 0.2))
+	expect_equal(diag(m1$top$a_cp$lbound), c(0.1, 0.2))
+	expect_equal(diag(m1$top$as$lbound), c(0.1, 0.2))
+
+	# Wrong-length vector: polite size error, not "object not found"
+	expect_error(
+		umxCP(selDVs = c("gff", "fc"), sep = "_T", nFac = 2, data = GFF, zyg = "zyg_2grp",
+			autoRun = FALSE, addCI = FALSE, boundDiag = c(0.1, 0.2, 0.3)),
+		regexp = "must be size of diag"
+	)
+})

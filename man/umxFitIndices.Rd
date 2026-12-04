@@ -103,6 +103,8 @@ Other Reporting functions:
 \code{\link[=umxExpMeans]{umxExpMeans()}},
 \code{\link[=umxRotate]{umxRotate()}},
 \code{\link[=umxSummaryACE_DE]{umxSummaryACE_DE()}},
+\code{\link[=umxSummaryCP_DE]{umxSummaryCP_DE()}},
+\code{\link[=umxSummaryIP_DE]{umxSummaryIP_DE()}},
 \code{\link[=umx_tidy]{umx_tidy()}}
 }
 \author{

@@ -73,7 +73,7 @@ umxACE_DE(data = prep, selDVs = c("ht", "wt_cont", "wt_cens"))
 }
 \seealso{
 \itemize{
-\item \code{\link[=umxACE_DE]{umxACE_DE()}}, \code{\link[=umxRAM_DE]{umxRAM_DE()}}, \code{\link[=plot]{plot()}}, \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=umxModify]{umxModify()}}, \code{\link[=umxCompare]{umxCompare()}}
+\item \code{\link[=umxACE_DE]{umxACE_DE()}}, \code{\link[=umxCP_DE]{umxCP_DE()}}, \code{\link[=umxIP_DE]{umxIP_DE()}}, \code{\link[=umxRAM_DE]{umxRAM_DE()}}, \code{\link[=plot]{plot()}}, \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=umxModify]{umxModify()}}, \code{\link[=umxCompare]{umxCompare()}}
 }
 
 Other Twin Modeling Functions:
@@ -85,6 +85,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxACEcov]{umxACEcov()}},
 \code{\link[=umxACEv]{umxACEv()}},
 \code{\link[=umxCP]{umxCP()}},
+\code{\link[=umxCP_DE]{umxCP_DE()}},
 \code{\link[=umxCloud]{umxCloud()}},
 \code{\link[=umxDiffMZ]{umxDiffMZ()}},
 \code{\link[=umxDiscTwin]{umxDiscTwin()}},
@@ -94,6 +95,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxGxE_window]{umxGxE_window()}},
 \code{\link[=umxGxEbiv]{umxGxEbiv()}},
 \code{\link[=umxIP]{umxIP()}},
+\code{\link[=umxIP_DE]{umxIP_DE()}},
 \code{\link[=umxLGCM]{umxLGCM()}},
 \code{\link[=umxMRDoC]{umxMRDoC()}},
 \code{\link[=umxReduce]{umxReduce()}},

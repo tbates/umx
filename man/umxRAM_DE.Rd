@@ -137,7 +137,7 @@ m1 = umxRAM_DE("test", data = tmp, DEvars = c("litres"),
 \url{https://tbates.github.io}, \url{https://github.com/tbates/umx}
 }
 \seealso{
-\code{\link[=umxPath]{umxPath()}}, \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=plot]{plot()}}, \code{\link[=parameters]{parameters()}}, \code{\link[=umxSuperModel]{umxSuperModel()}}, \code{\link[=umxLav2RAM]{umxLav2RAM()}}
+\code{\link[=umxPath]{umxPath()}}, \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=plot]{plot()}}, \code{\link[=parameters]{parameters()}}, \code{\link[=umxSuperModel]{umxSuperModel()}}, \code{\link[=umxLav2RAM]{umxLav2RAM()}}, \code{\link[=umxACE_DE]{umxACE_DE()}}, \code{\link[=umxCP_DE]{umxCP_DE()}}, \code{\link[=umxIP_DE]{umxIP_DE()}}
 
 Other Core Model Building Functions:
 \code{\link{umx}},

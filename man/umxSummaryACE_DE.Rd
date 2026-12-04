@@ -79,6 +79,8 @@ Other Reporting functions:
 \code{\link[=umxExpMeans]{umxExpMeans()}},
 \code{\link[=umxFitIndices]{umxFitIndices()}},
 \code{\link[=umxRotate]{umxRotate()}},
+\code{\link[=umxSummaryCP_DE]{umxSummaryCP_DE()}},
+\code{\link[=umxSummaryIP_DE]{umxSummaryIP_DE()}},
 \code{\link[=umx_tidy]{umx_tidy()}}
 }
 \concept{Reporting functions}

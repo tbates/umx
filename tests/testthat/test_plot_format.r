@@ -204,3 +204,17 @@ test_that("plot honors format for ACE_DE models", {
 	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
 	expect_error(plot(m1, format = "bogus", file = NA), "should be one of")
 })
+
+test_that("plot honors format for IP models", {
+	data(twinData)
+	mzData = subset(twinData, zygosity == "MZFF")
+	dzData = subset(twinData, zygosity == "DZFF")
+	m1 = umxIP("plotfmt_ip", selDVs = c("ht", "wt"), sep = "", dzData = dzData, mzData = mzData, tryHard = "yes")
+	oldFormat = umx_set_plot_format(silent = TRUE)
+	on.exit(umx_set_plot_format(oldFormat), add = TRUE)
+	umx_set_plot_format("DiagrammeR")
+	d = plot(m1, format = "graphviz", file = NA)
+	expect_true(startsWith(d, "digraph"))
+	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
+	expect_error(plot(m1, format = "bogus", file = NA), "should be one of")
+})

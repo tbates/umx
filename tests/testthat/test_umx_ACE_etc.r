@@ -649,8 +649,8 @@ test_that("umxSummaryACEv does not nag about file='markdown'", {
 
 test_that("summaries do not plot unless file is passed", {
 	require(umx)
-	# all nine diagram summaries default file to NA (explicit file still plots)
-	sumFns = c("umxSummaryACE", "umxSummaryACEcov", "umxSummaryCP", "umxSummaryIP", "umxSummaryACEv", "umxSummaryACE_DE", "umxSummarySimplex", "umxSummarySexLim", "umxSummaryDoC")
+	# all eleven diagram summaries default file to NA (explicit file still plots)
+	sumFns = c("umxSummaryACE", "umxSummaryACEcov", "umxSummaryCP", "umxSummaryIP", "umxSummaryACEv", "umxSummaryACE_DE", "umxSummaryCP_DE", "umxSummaryIP_DE", "umxSummarySimplex", "umxSummarySexLim", "umxSummaryDoC")
 	for (fn in sumFns) {
 		expect_identical(eval(formals(get(fn))$file), NA)
 	}

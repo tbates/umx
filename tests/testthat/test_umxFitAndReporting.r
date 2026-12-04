@@ -245,6 +245,7 @@ test_that("umxSummaryIP works", {
 	selDVs = c("hap", "sat", "AD") # These will be expanded into "hap_T1" "hap_T2" etc.
 	m1 = umxIP(selDVs = selDVs, sep = "_T", dzData = dzData, mzData = mzData)
 	expect_error(umxSummaryIP(m1), regex = NA)
+	expect_warning(umxSummaryIP(m1, file = NA, std = FALSE), "always standardized")
 	expect_error(plot(m1), regex = NA)
 })
 
