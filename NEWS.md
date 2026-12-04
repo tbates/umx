@@ -1,6 +1,11 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* IMPROVED: `umxSummaryIP(std = FALSE)` warns that the summary is always standardized, instead of silently ignoring the request.
+* FIXED: `umxPlotIP()` returns the dot code when `format=` diverts rendering (was returning the plot-format setter value instead), matching the other twin plotters.
+* FIXED: `umxCP()` accepts a vector `boundDiag` again: the length check referenced an undefined variable instead of `diag(a_cp)`, so any vector bound errored with `object 'newLbound' not found`.
+* NEW: `umxCP_DE()` and `umxIP_DE()` fit Common and Independent Pathway twin models to double-entry censored traits (tbates/umx#272), mirroring `umxACE_DE()`: `_cont`/`_cens` pairs with equated loadings, fixed-zero phantom columns, and known-cut threshold fixing (`fixCensorThresholds`/`censorCuts`), with `plot()`/`umxSummary()` methods that show each censored trait once.
+* FIXED: `umxACE_DE()` splits `data=` by zygosity codes correctly (same MZ-default/DZ-default and multi-code fix as the other twin builders).
 * FIXED: `umxFitIndices()` aligns observed matrices and means to expected order (SRMR/AGFI were wrong whenever data order differed from manifest order), corrects the GFI trace formula to Joreskog & Sorbom (1984), and fixes mean-residual truncation plus `type="cor"` crashes.
 * FIXED: twin builders (`umxACE()`, `umxCP()`, `umxIP()`, `umxDoC()`, `umxDoC2()`) split `data=` by zygosity codes correctly: the MZ group no longer receives DZ rows by default, and multi-code vectors (e.g. `c("MZFF", "MZMM")`) are kept whole instead of truncated to the first code.
 * FIXED: builder `optimizer=` arguments (`umxRAM()`, `umxRAM_DE()`, `umxLISREL()`, `umxGxEbiv()`, `umxACEcov()`, `umxRun()`, and twin builders via `xmu_twin_check()`) restore the global default optimizer on exit instead of leaking it into later fits.
