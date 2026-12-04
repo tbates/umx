@@ -365,7 +365,7 @@ umxCP <- function(name = "CP", selDVs, selCovs=NULL, dzData= NULL, mzData= NULL,
 			stop("boundDiag must be a digit or vector of numbers. You gave me a ", class(boundDiag))
 		} else {				
 			if(length(boundDiag) > 1 ){
-				if(length(boundDiag) != length(diag(newLbound)) ){
+				if(length(boundDiag) != length(diag(model$top$matrices$a_cp@lbound)) ){
 					stop("Typically boundDiag is 1 digit: if more, must be size of diag(a_cp)")
 				}
 			}
