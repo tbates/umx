@@ -53,7 +53,7 @@
 #' @param verbose Whether to tell the user what latents and manifests were created etc. (Default = FALSE)
 #' @return - [OpenMx::mxModel()]
 #' @export 
-#' @seealso [umxPath()], [umxSummary()], [plot()], [parameters()], [umxSuperModel()], [umxLav2RAM()]
+#' @seealso [umxPath()], [umxSummary()], [plot()], [parameters()], [umxSuperModel()], [umxLav2RAM()], [umxACE_DE()], [umxCP_DE()], [umxIP_DE()]
 #' @family Core Model Building Functions
 #' @references <https://tbates.github.io>, <https://github.com/tbates/umx>
 #' @examples
@@ -525,7 +525,7 @@ umxRAM_DE <- function(model = NA, ..., data = NULL, DEvars = NULL, doubleEntrySu
 
 #' Parse censor cuts for single-group RAM DE
 #'
-#' Mirrors `xmu_ace_de_parse_censor_meta` but for a single data.frame and `DEvars`.
+#' Mirrors `xmu_de_parse_censor_meta` but for a single data.frame and `DEvars`.
 #'
 #' @param data Data frame with `umxDoubleEntry` attr.
 #' @param DEvars Base names.

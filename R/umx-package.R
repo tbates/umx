@@ -327,6 +327,8 @@ methods::setClass("umx_double_entry_data", contains = "data.frame")
 
 methods::setClass("MxModelIP"     , contains = "MxModel")
 methods::setClass("MxModelCP"     , contains = "MxModel")
+methods::setClass("MxModelCP_DE"  , contains = "MxModel")
+methods::setClass("MxModelIP_DE"  , contains = "MxModel")
 methods::setClass("MxModelGxE"    , contains = "MxModel")
 methods::setClass("MxModelGxEbiv" , contains = "MxModelGxE")
 methods::setClass("MxModelSexLim" , contains = "MxModel")
