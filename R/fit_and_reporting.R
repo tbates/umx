@@ -2583,6 +2583,9 @@ umxSummary.MxModelCP <- umxSummaryCP
 #' }
 umxSummaryIP <- function(model, digits = 2, file = NA, std = TRUE, showRg = FALSE, comparison = NULL, CIs = TRUE, uncertainty = c("CI", "SE", "none"), returnStd = FALSE, report = c("markdown", "html"), ...) {
 	umx_check_model(model, "MxModelIP", beenRun = TRUE, callingFn = "umxSummaryIP")
+	if(!isTRUE(std)){
+		warning("Polite note: umxSummaryIP is always standardized: raise an issue if you have use case for raw")
+	}
 
 	# Handle deprecated CIs parameter and map it to uncertainty
 	if(missing(uncertainty)){
@@ -4300,10 +4303,12 @@ umxPlotIP <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TR
 		tmp = umx_set_plot_format(silent=TRUE)
 		umx_set_plot_format(format)
 		on.exit(umx_set_plot_format(tmp), add = TRUE)
-		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
 		umx_set_plot_format(tmp)
+		if(res$visible) res$value else invisible(res$value)
 	}else{
-		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)		
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		if(res$visible) res$value else invisible(res$value)
 	}
 }
 
