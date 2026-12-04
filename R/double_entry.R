@@ -249,8 +249,10 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 		if("tbl" %in% class(data)){
 			data = as.data.frame(data)
 		}
-		mzData = data[data[,zyg] %in% ifelse(is.null(mzData), "DZ", mzData), ]
-		dzData = data[data[,zyg] %in% ifelse(is.null(dzData), "DZ", dzData), ]
+		if (is.null(mzData)) { mzData = "MZ" }
+		if (is.null(dzData)) { dzData = "DZ" }
+		mzData = data[data[,zyg] %in% mzData, ]
+		dzData = data[data[,zyg] %in% dzData, ]
 	}else{
 		# avoid ingesting tibbles
 		if("tbl" %in% class(mzData)){
@@ -306,7 +308,7 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 	xmu_twin_check(selDVs= selDVs, sep = sep, dzData = dzData, mzData = mzData, enforceSep = FALSE, nSib = nSib, optimizer = optimizer)
 	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 
-	censorMeta = xmu_ace_de_parse_censor_meta(
+	censorMeta = xmu_de_parse_censor_meta(
 		mzData = mzData,
 		dzData = dzData,
 		doubleEntryPairs = doubleEntryPairs,
@@ -472,7 +474,7 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 			}
 		}
 	}
-	model = xmu_ace_de_apply_censor_thresholds(
+	model = xmu_de_apply_censor_thresholds(
 		model = model,
 		fixedCuts = fixedCuts,
 		contByCens = allContByCens,
@@ -495,6 +497,791 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 	# Trundle through and make sure values with the same label have the same start value... means for instance.
 	model = omxAssignFirstParameters(model)
 	model = as(model, "MxModelACE_DE") # set class so that S3 plot() and umxSummary dispatch
+	# as() strips custom attributes -- set umxDE metadata only after cast
+	attr(model, "umxDE") = list(
+		fixedCensorThresholds = length(fixedCuts) > 0,
+		fixedCuts = fixedCuts,
+		contByCens = allContByCens,
+		equateMeansWithCont = TRUE,
+		freeVariance = TRUE,
+		sideByCens = censorMeta$sideByCens,
+		freeThresholdPairs = freeThreshPairs
+	)
+	xmu_threshold_id_twin_check(model, fullVars = selVars, verbose = TRUE)
+	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard, std = TRUE, intervals = intervals)
+	# Re-attach metadata if run replaced the object without attrs (mxRun usually preserves)
+	if (is.null(attr(model, "umxDE"))) {
+		attr(model, "umxDE") = list(
+			fixedCensorThresholds = length(fixedCuts) > 0,
+			fixedCuts = fixedCuts,
+			contByCens = allContByCens,
+			equateMeansWithCont = TRUE,
+			freeVariance = TRUE,
+			sideByCens = censorMeta$sideByCens,
+			freeThresholdPairs = freeThreshPairs
+		)
+	}
+	return(model)
+}
+
+#' Build a Double-Entry Censored Data Common Pathway twin model
+#'
+#' @description
+#' `umxCP_DE` fits a Common Pathway (CP) twin model to data containing
+#' double-entry censored traits, as prepared by [umx_make_double_entry_data()].
+#' The model core is [umxCP()]: traits load on one or more common factors
+#' (`cp_loadings`) with trait-specific A, C, and E paths (`as`, `cs`, `es`).
+#' Each censored trait enters `selDVs` as an adjacent `_cont`/`_cens` pair;
+#' common loadings and specific paths are equated across the pair, the
+#' phantom censored factor column is fixed at zero, and the censor threshold
+#' is fixed at the known cut (or estimated when the cut is unknown).
+#'
+#' Fully continuous variables may be mixed with double-entry pairs in `selDVs`
+#' (e.g. `c("ht", "wt_cont", "wt_cens")`). At least one contiguous
+#' `_cont`/`_cens` pair is required; for all-continuous models use [umxCP()].
+#'
+#' @details
+#' Threshold fixing, mean equating (`_cens` means equated to `_cont`), and
+#' releasing the binary total-variance constraint work exactly as in
+#' [umxACE_DE()]; see that function's documentation for the likelihood
+#' rationale. This version supports two siblings only and does not offer
+#' the experimental `correlatedACE` path of [umxCP()].
+#'
+#' @param name The name of the model (default = "CP_DE"; the factor count is appended when the default is kept, e.g. "CP1fac_DE").
+#' @param selDVs Base names of variables to model. Include fully observed continuous traits by base name (e.g. `"ht"`). Include each censored trait as an adjacent pair of prepped names (e.g. `"wt_cont", "wt_cens"`). Prep censored data with [umx_make_double_entry_data()] first.
+#' @param selCovs (optional) covariates to include from the data (do not include sep in names). Fixed censor thresholds are not supported with covariates: fit without covariates, or leave thresholds free.
+#' @param sep The separator in twin variable names, often "_T", e.g. "dep_T1".
+#' @param nFac How many common factors (default = 1).
+#' @param dzData The DZ dataframe.
+#' @param mzData The MZ dataframe.
+#' @param fixCensorThresholds One of `"yes"` (default), `"auto"`, or `"no"`.
+#'  `"yes"`: fix every double-entry pair from `censorCuts` and/or prep attribute `umxDoubleEntry`. `"auto"`: fix only pairs with a finite known cut in `censorCuts` or the prep attribute.  `"no"`: free binary thresholds.
+#' @param censorCuts Optional named numeric vector of known cuts on the **analysis scale**
+#'   (after any scaling). Names may be trait base (`"wt"`), continuous base (`"wt_cont"`),
+#'   or censored base (`"wt_cens"`). When non-`NULL`, fixCensorThresholds must be `"yes"` or `"auto"`;
+#'   only the named pairs are fixed (partial `censorCuts` is allowed).
+#' @param doubleEntrySuffix Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).
+#' @param type Analysis method one of c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS")
+#' @param data If provided, dzData and mzData are treated as levels of zyg to select() MZ and DZ data sets (default = NULL)
+#' @param zyg If data provided, this column is used to select rows by zygosity (Default = "zygosity")
+#' @param allContinuousMethod "cumulants" or "marginals". Used in all-continuous WLS data to determine if a means model needed.
+#' @param autoRun Whether to run the model (default), or just to create it and return without running.
+#' @param intervals Whether to run mxCI confidence intervals (default = FALSE)
+#' @param tryHard Default ('no') uses normal mxRun. "yes" uses mxTryHard. Other options: "ordinal", "search", "auto" (picks to suit the model)
+#' @param optimizer Optionally set the optimizer (default NULL does nothing).
+#' @param dzAr The DZ genetic correlation (defaults to .5, vary to examine assortative mating).
+#' @param dzCr The DZ "C" correlation (defaults to 1: set to .25 to make an ADE model).
+#' @param numObsDZ Number of DZ twins: Set this if you input covariance data.
+#' @param numObsMZ Number of MZ twins: Set this if you input covariance data.
+#' @param weightVar If provided, a vector objective will be used to weight the data. (default = NULL).
+#' @param equateMeans Whether to equate the means across twins (defaults to TRUE).
+#' @param boundDiag Numeric lbound for diagonal of the a_cp, c_cp, e_cp and as, cs, es matrices. Defaults to 0. Kept off fixed-zero double-entry columns.
+#' @param addStd Whether to add the algebras to compute a std model (defaults to TRUE).
+#' @param addCI Whether to add intervals to compute CIs (defaults to TRUE). CIs are added only when `addStd` is also `TRUE`.
+#' @param freeLowerA Whether to free the lower triangle of the as specific matrix (default = FALSE).
+#' @param freeLowerC Whether to free the lower triangle of the cs specific matrix (default = FALSE).
+#' @param freeLowerE Whether to free the lower triangle of the es specific matrix (default = FALSE).
+#' @return - [OpenMx::mxModel()] of subclass MxModelCP_DE
+#' @export
+#' @family Twin Modeling Functions
+#' @seealso - [umx_make_double_entry_data()], [umxCP()], [umxACE_DE()], [umxIP_DE()], [plot()], [umxSummary()], [umxModify()], [umxCompare()]
+#' @examples
+#' \dontrun{
+#' data(twinData)
+#' twinData = umx_scale_wide_twin_data(data = twinData, varsToScale = "wt", sep = "")
+#' cuts = quantile(twinData$wt1, probs = 0.2, na.rm = TRUE)
+#' prep = umx_make_double_entry_data(twinData, cols = list(wt = cuts), sep = "")
+#' mzData = prep[prep$zygosity %in% "MZFF", ]
+#' dzData = prep[prep$zygosity %in% "DZFF", ]
+#' m1 = umxCP_DE(selDVs = c("wt_cont", "wt_cens"), sep = "",
+#' 	dzData = dzData, mzData = mzData)
+#' umxSummary(m1)
+#' plot(m1)
+#' }
+umxCP_DE <- function(name = "CP_DE", selDVs, selCovs = NULL, dzData = NULL, mzData = NULL, sep = "_T", nFac = 1, data = NULL, zyg = "zygosity", fixCensorThresholds = c("yes", "auto", "no"), censorCuts = NULL, doubleEntrySuffix = c("_cont", "_cens"), type = c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS"), numObsDZ = NULL, numObsMZ = NULL, boundDiag = 0, allContinuousMethod = c("cumulants", "marginals"), autoRun = getOption("umx_auto_run"), intervals = FALSE, tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL, dzAr = .5, dzCr = 1, weightVar = NULL, equateMeans = TRUE, addStd = TRUE, addCI = TRUE, freeLowerA = FALSE, freeLowerC = FALSE, freeLowerE = FALSE) {
+	tryHard = match.arg(tryHard)
+	type    = match.arg(type)
+	allContinuousMethod = match.arg(allContinuousMethod)
+	fixCensorThresholds = match.arg(fixCensorThresholds)
+	nSib    = 2 # Number of siblings in a twin pair (CP_DE supports two only, as umxCP).
+
+	if(name == "CP_DE"){ name = paste0("CP", nFac, "fac_DE") }
+
+	# if data provided create twin files 
+	if(!is.null(data)){
+		if(is.null(sep)){ sep = "_T" }
+		# Avoid ingesting tibbles
+		if("tbl" %in% class(data)){
+			data = as.data.frame(data)
+		}
+		if (is.null(mzData)) { mzData = "MZ" }
+		if (is.null(dzData)) { dzData = "DZ" }
+		mzData = data[data[,zyg] %in% mzData, ]
+		dzData = data[data[,zyg] %in% dzData, ]
+	}else{
+		# avoid ingesting tibbles
+		if("tbl" %in% class(mzData)){
+			mzData = as.data.frame(mzData)
+			dzData = as.data.frame(dzData)
+		}
+	}
+
+	# Parse selDVs: pure continuous base names and/or adjacent double-entry pairs
+	s1 = doubleEntrySuffix[1]
+	s2 = doubleEntrySuffix[2]
+	doubleEntryPairs = list()
+	i = 1
+	while (i <= length(selDVs)) {
+		v1 = selDVs[i]
+		if (endsWith(v1, s1)) {
+			# Continuous half of a double-entry pair: next name must be matching _cens
+			if (i >= length(selDVs)) {
+				stop("Polite note: Double-entry variable '", v1, "' needs an adjacent '", s2, "' partner (e.g. c(\"wt_cont\", \"wt_cens\")). Prep with umx_make_double_entry_data().")
+			}
+			v2 = selDVs[i + 1]
+			if (!endsWith(v2, s2)) {
+				stop("Polite note: '", v1, "' must be followed immediately by its '", s2, "' partner (got '", v2, "'). Prep with umx_make_double_entry_data().")
+			}
+			prefix1 = substr(v1, 1, nchar(v1) - nchar(s1))
+			prefix2 = substr(v2, 1, nchar(v2) - nchar(s2))
+			if (prefix1 != prefix2) {
+				stop("Polite note: Double-entry pair prefixes must match: '", v1, "' and '", v2, "'. Prep with umx_make_double_entry_data().")
+			}
+			doubleEntryPairs[[length(doubleEntryPairs) + 1]] = c(v1, v2)
+			i = i + 2
+		} else if (endsWith(v1, s2)) {
+			stop("Polite note: '", v1, "' must be preceded immediately by its '", s1, "' partner (e.g. c(\"wt_cont\", \"wt_cens\")). Prep with umx_make_double_entry_data().")
+		} else {
+			# Fully observed continuous trait (base name expanded via sep)
+			i = i + 1
+		}
+	}
+	if (length(doubleEntryPairs) < 1) {
+		stop("Polite note: umxCP_DE requires at least one double-entry pair (e.g. c(\"wt_cont\", \"wt_cens\")). Prep censored traits with umx_make_double_entry_data(). For all-continuous CP models use umxCP().")
+	}
+
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
+	xmu_twin_check(selDVs= selDVs, sep = sep, dzData = dzData, mzData = mzData, enforceSep = FALSE, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
+
+	censorMeta = xmu_de_parse_censor_meta(
+		mzData = mzData,
+		dzData = dzData,
+		doubleEntryPairs = doubleEntryPairs,
+		fixCensorThresholds = fixCensorThresholds,
+		censorCuts = censorCuts,
+		doubleEntrySuffix = doubleEntrySuffix
+	)
+	if (length(censorMeta$fixedCuts) > 0 && !is.null(selCovs)) {
+		stop("Polite note: Fixed double-entry censor thresholds (fixCensorThresholds / censorCuts) are not supported with selCovs in this version. Fit without covariates, or leave thresholds free (fixCensorThresholds = \"no\").")
+	}
+
+	# New-style build-block: Expand var names if necessary and make the basic components of a twin model
+	selVars = xmu_twin_upgrade_selDvs2SelVars(selDVs = selDVs, sep = sep, nSib= nSib)
+	model   = xmu_make_TwinSuperModel(name=name, mzData = mzData, dzData = dzData, selDVs = selDVs, selCovs= selCovs, sep = sep, type = type, allContinuousMethod = allContinuousMethod, numObsMZ = numObsMZ, numObsDZ = numObsDZ, nSib= nSib, equateMeans = equateMeans, weightVar = weightVar, bVector = FALSE, verbose= FALSE)
+	nVar    = length(selVars)/nSib; # Number of dependent variables per **INDIVIDUAL**
+
+	# Common Pathway core (as umxCP without the experimental correlatedACE path)
+	a_cp_matrix = umxMatrix("a_cp", "Diag" , nFac, nFac, free = TRUE, values = .7)
+	c_cp_matrix = umxMatrix("c_cp", "Diag" , nFac, nFac, free = TRUE, values = .0)
+	e_cp_matrix = umxMatrix("e_cp", "Diag" , nFac, nFac, free = TRUE, values = .7)
+
+	top = mxModel(model$top,
+		umxMatrix("dzAr"        , "Full", 1, 1, free = FALSE, values = dzAr),
+		umxMatrix("dzCr"        , "Full", 1, 1, free = FALSE, values = dzCr),
+		umxMatrix("nFac_UnitCol", "Unit" , nrow = nFac, ncol = 1),
+		umxMatrix("nFac_Iden"   , "Iden" , nrow = nFac, ncol = nFac),
+		umxMatrix("nFac_Lower1s", "Lower", nrow = nFac, ncol = nFac, values= 1),
+		# Latent common factor genetic paths
+		a_cp_matrix, c_cp_matrix, e_cp_matrix,
+		# Constrain variance of latent phenotype factor to 1.0
+		mxAlgebra(name = "A_cp", a_cp %*% t(a_cp)  ), # A_cp variance
+		mxAlgebra(name = "C_cp", c_cp %*% t(c_cp)  ), # C_cp variance
+		mxAlgebra(name = "E_cp", e_cp %*% t(e_cp)  ), # E_cp variance
+		mxAlgebra(name = "L"   , A_cp + C_cp + E_cp), # total common factor covariance (a+c+e)
+
+		mxAlgebra(name = "diagL", diag2vec(L)),
+		mxConstraint(name = "fix_CP_variances_to_1", diagL == nFac_UnitCol),
+
+		umxMatrix("as", "Lower", nVar, nVar, free = TRUE, values = .5), # Additive gen path
+		umxMatrix("cs", "Lower", nVar, nVar, free = TRUE, values = .1), # Common env path
+		umxMatrix("es", "Lower", nVar, nVar, free = TRUE, values = .5), # Unique env path
+		umxMatrix("cp_loadings", "Full", nVar, nFac, free = TRUE, values = .5), # loadings on latent phenotype
+
+		# Quadratic multiplication to add cp_loading effects
+		mxAlgebra(name = "A"  , cp_loadings %&% (A_cp * nFac_Iden) + as %*% t(as)), # Additive genetic variance
+		mxAlgebra(name = "C"  , cp_loadings %&% (C_cp * nFac_Iden) + cs %*% t(cs)), # Common environmental variance
+		mxAlgebra(name = "E"  , cp_loadings %&% (E_cp * nFac_Iden) + es %*% t(es)), # Unique environmental variance
+		mxAlgebra(name = "ACE", A + C + E),
+		mxAlgebra(name = "AC" , A + C),
+		mxAlgebra(name = "hAC", (dzAr %x% A) + (dzCr %x% C)),
+		mxAlgebra(name= "expCovMZ", dimnames = list(selVars, selVars),
+					rbind( cbind(ACE, AC),
+				                   cbind(AC , ACE))
+		),
+		mxAlgebra(name= "expCovDZ", dimnames = list(selVars, selVars),
+					rbind( cbind(ACE, hAC),
+				                   cbind(hAC, ACE))
+		)
+	)
+
+	# Apply equality constraints for double-entry pairs in top model.
+	# Contiguous pair (cont, cens): same common loadings and specific paths;
+	# entire "cens" specific factor column fixed at 0 (otherwise multi-DE
+	# leaves phantom free columns).
+	for (pair in doubleEntryPairs) {
+		v1 = pair[1]
+		v2 = pair[2]
+		idx1 = which(selDVs == v1)
+		idx2 = which(selDVs == v2)
+		if (length(idx1) == 0 || length(idx2) == 0) next
+
+		if (idx2 != idx1 + 1) {
+			stop("Double entry variables in pair must be adjacent in selDVs: ", v1, " and ", v2)
+		}
+
+		# Common loadings (Full): equate censored row to continuous row
+		mat = top$cp_loadings
+		for (c in 1:nFac) {
+			mat$labels[idx2, c] = mat$labels[idx1, c]
+			mat$free[idx2, c]   = mat$free[idx1, c]
+			mat$values[idx2, c] = mat$values[idx1, c]
+		}
+		top$cp_loadings = mat
+
+		for (matName in c("as", "cs", "es")) {
+			mat = top[[matName]]
+			# Equate cens row to cont row for free loadings into this pair
+			for (c in 1:idx1) {
+				mat$labels[idx2, c] = mat$labels[idx1, c]
+				mat$free[idx2, c]   = mat$free[idx1, c]
+				mat$values[idx2, c] = mat$values[idx1, c]
+			}
+			# Zero entire lower-triangular column idx2 (phantom factor for multi-DE)
+			for (r in idx2:nVar) {
+				mat$free[r, idx2] = FALSE
+				mat$values[r, idx2] = 0
+				mat$labels[r, idx2] = as.character(NA)
+				mat$lbound[r, idx2] = as.numeric(NA)
+				mat$ubound[r, idx2] = as.numeric(NA)
+			}
+			top[[matName]] = mat
+		}
+	}
+
+	model = mxModel(model, top)
+
+	if(!freeLowerA){
+		toset  = model$top$matrices$as$labels[lower.tri(model$top$matrices$as$labels)]
+		toset  = toset[!is.na(toset)]
+		if(length(toset) > 0){
+			model = omxSetParameters(model, labels = toset, free = FALSE, values = 0)
+		}
+	}
+	if(!freeLowerC){
+		toset  = model$top$matrices$cs$labels[lower.tri(model$top$matrices$cs$labels)]
+		toset  = toset[!is.na(toset)]
+		if(length(toset) > 0){
+			model = omxSetParameters(model, labels = toset, free = FALSE, values = 0)
+		}
+	}
+	if(!freeLowerE){
+		toset  = model$top$matrices$es$labels[lower.tri(model$top$matrices$es$labels)]
+		toset  = toset[!is.na(toset)]
+		if(length(toset) > 0){
+			model = omxSetParameters(model, labels = toset, free = FALSE, values = 0)
+		}
+	}
+	if(addStd){
+		newTop = mxModel(model$top,
+			# nVar Identity matrix
+			mxMatrix(name = "I", "Iden", nVar, nVar),
+			# inverse of standard deviation diagonal  (same as "(\sqrt(I.Vtot))~"
+			mxAlgebra(name = "SD", solve(sqrt(I * ACE))),
+			# Standard specific path coefficients
+			mxAlgebra(name = "as_std", SD %*% as), # standardized a
+			mxAlgebra(name = "cs_std", SD %*% cs), # standardized c
+			mxAlgebra(name = "es_std", SD %*% es), # standardized e
+			# Standardize loadings on Common factors
+			mxAlgebra(name = "cp_loadings_std", SD %*% cp_loadings) # Standardized path coefficients (general factor(s))
+		)
+		model = mxModel(model, newTop)
+		if(addCI){
+			model = mxModel(model, mxCI(c('top.a_cp', 'top.c_cp', 'top.e_cp', 'top.as_std', 'top.cs_std', 'top.es_std', 'top.cp_loadings_std')))
+		}
+	}
+	if(!is.null(boundDiag)){
+		if(!is.numeric(boundDiag)){
+			stop("boundDiag must be a digit or vector of numbers. You gave me a ", class(boundDiag))
+		} else {
+			if(length(boundDiag) > 1 ){
+				if(length(boundDiag) != length(diag(model$top$matrices$a_cp@lbound)) ){
+					stop("Typically boundDiag is 1 digit: if more, must be size of diag(a_cp)")
+				}
+			}
+			newCPLbound = model$top$matrices$a_cp@lbound
+			diag(newCPLbound) = boundDiag;
+			model$top$a_cp$lbound = newCPLbound
+			model$top$c_cp$lbound = newCPLbound
+			model$top$e_cp$lbound = newCPLbound
+			newSpecLbound = model$top$matrices$as@lbound
+			diag(newSpecLbound) = boundDiag;
+			model$top$as$lbound = newSpecLbound
+			model$top$cs$lbound = newSpecLbound
+			model$top$es$lbound = newSpecLbound
+
+			# Keep boundDiag off fixed-zero DE cens columns
+			for (pair in doubleEntryPairs) {
+				idx2 = which(selDVs == pair[2])
+				if (length(idx2) > 0) {
+					for (r in idx2:nVar) {
+						model$top$as$lbound[r, idx2] = as.numeric(NA)
+						model$top$cs$lbound[r, idx2] = as.numeric(NA)
+						model$top$es$lbound[r, idx2] = as.numeric(NA)
+					}
+				}
+			}
+		}
+	}
+	# --- DE identification (post-supermodel; do not edit xmuTwinSuper_SomeBinary) ---
+	# Stock binary packaging forces mean@0 and Vtot ==1 on _cens; path equating then
+	# forces continuous partner variance to 1 (wrong for kg/cm). For every DE pair:
+	#   - release Vtot==1 so trait variance is free
+	#   - free shared mean cont=cens (one location in data units)
+	#   - if known cut: fix threshold at c; else leave threshold free (estimate cut in data units)
+	# Map every DE pair cont/cens bases for mean equate + V release
+	allContByCens = character(0)
+	allCensBases = character(0)
+	for (pair in doubleEntryPairs) {
+		allContByCens[pair[2]] = pair[1]
+		allCensBases = c(allCensBases, pair[2])
+	}
+	# Fixed cuts only for named pairs; free tau for other DE pairs
+	fixedCuts = censorMeta$fixedCuts
+	# Optional free-tau starts from prep cuts (even when not fixing)
+	freeTauStarts = numeric(0)
+	attrList = attr(mzData, "umxDoubleEntry")
+	if (is.null(attrList)) attrList = attr(dzData, "umxDoubleEntry")
+	if (!is.null(attrList$pairs)) {
+		for (p in attrList$pairs) {
+			if (isTRUE(p$fixable) && is.finite(p$cut) && p$cens %in% names(allContByCens)) {
+				freeTauStarts[p$cens] = as.numeric(p$cut)
+			}
+		}
+	}
+	model = xmu_de_apply_censor_thresholds(
+		model = model,
+		fixedCuts = fixedCuts,
+		contByCens = allContByCens,
+		selDVs = selDVs,
+		sep = sep,
+		nSib = nSib,
+		equateMeansWithCont = TRUE,
+		freeVariance = TRUE,
+		equateMeansForAllPairs = TRUE,
+		freeTauStarts = freeTauStarts
+	)
+	for (censBase in names(fixedCuts)) {
+		message("umx note: fixed double-entry threshold for ", censBase, " at ", fixedCuts[[censBase]], " (means cont=cens; trait variance free).")
+	}
+	freeThreshPairs = setdiff(allCensBases, names(fixedCuts))
+	if (length(freeThreshPairs) > 0) {
+		message("umx note: free double-entry threshold(s) for ", paste(freeThreshPairs, collapse = ", "), " (means cont=cens; trait variance free -- not binary V=1).")
+	}
+
+	# Trundle through and make sure values with the same label have the same start value... means for instance.
+	model = omxAssignFirstParameters(model)
+	model = as(model, "MxModelCP_DE") # set class so that S3 plot() and umxSummary dispatch
+	# as() strips custom attributes -- set umxDE metadata only after cast
+	attr(model, "umxDE") = list(
+		fixedCensorThresholds = length(fixedCuts) > 0,
+		fixedCuts = fixedCuts,
+		contByCens = allContByCens,
+		equateMeansWithCont = TRUE,
+		freeVariance = TRUE,
+		sideByCens = censorMeta$sideByCens,
+		freeThresholdPairs = freeThreshPairs
+	)
+	xmu_threshold_id_twin_check(model, fullVars = selVars, verbose = TRUE)
+	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard, std = TRUE, intervals = intervals)
+	# Re-attach metadata if run replaced the object without attrs (mxRun usually preserves)
+	if (is.null(attr(model, "umxDE"))) {
+		attr(model, "umxDE") = list(
+			fixedCensorThresholds = length(fixedCuts) > 0,
+			fixedCuts = fixedCuts,
+			contByCens = allContByCens,
+			equateMeansWithCont = TRUE,
+			freeVariance = TRUE,
+			sideByCens = censorMeta$sideByCens,
+			freeThresholdPairs = freeThreshPairs
+		)
+	}
+	return(model)
+}
+
+#' Build a Double-Entry Censored Data Independent Pathway twin model
+#'
+#' @description
+#' `umxIP_DE` fits an Independent Pathway (IP) twin model to data containing
+#' double-entry censored traits, as prepared by [umx_make_double_entry_data()].
+#' The model core is [umxIP()]: traits load on independent A, C, and E common
+#' factors (`ai`, `ci`, `ei`) with trait-specific A, C, and E paths
+#' (`as`, `cs`, `es`). Each censored trait enters `selDVs` as an adjacent
+#' `_cont`/`_cens` pair; common loadings and specific paths are equated across
+#' the pair, the phantom censored factor column is fixed at zero, and the
+#' censor threshold is fixed at the known cut (or estimated when unknown).
+#'
+#' Fully continuous variables may be mixed with double-entry pairs in `selDVs`
+#' (e.g. `c("ht", "wt_cont", "wt_cens")`). At least one contiguous
+#' `_cont`/`_cens` pair is required; for all-continuous models use [umxIP()].
+#'
+#' @details
+#' Threshold fixing, mean equating (`_cens` means equated to `_cont`), and
+#' releasing the binary total-variance constraint work exactly as in
+#' [umxACE_DE()]; see that function's documentation for the likelihood
+#' rationale. This version supports two siblings only.
+#'
+#' @param name The name of the model (default = "IP_DE"; the factor count is appended when the default is kept, e.g. "IP1fac_DE").
+#' @param selDVs Base names of variables to model. Include fully observed continuous traits by base name (e.g. `"ht"`). Include each censored trait as an adjacent pair of prepped names (e.g. `"wt_cont", "wt_cens"`). Prep censored data with [umx_make_double_entry_data()] first.
+#' @param selCovs (optional) covariates to include from the data (do not include sep in names). Fixed censor thresholds are not supported with covariates: fit without covariates, or leave thresholds free.
+#' @param sep The separator in twin variable names, often "_T", e.g. "dep_T1".
+#' @param nFac How many common factors for a, c, and e. If one number is given, applies to all three (default = c(a = 1, c = 1, e = 1)).
+#' @param dzData The DZ dataframe.
+#' @param mzData The MZ dataframe.
+#' @param fixCensorThresholds One of `"yes"` (default), `"auto"`, or `"no"`.
+#'  `"yes"`: fix every double-entry pair from `censorCuts` and/or prep attribute `umxDoubleEntry`. `"auto"`: fix only pairs with a finite known cut in `censorCuts` or the prep attribute.  `"no"`: free binary thresholds.
+#' @param censorCuts Optional named numeric vector of known cuts on the **analysis scale**
+#'   (after any scaling). Names may be trait base (`"wt"`), continuous base (`"wt_cont"`),
+#'   or censored base (`"wt_cens"`). When non-`NULL`, fixCensorThresholds must be `"yes"` or `"auto"`;
+#'   only the named pairs are fixed (partial `censorCuts` is allowed).
+#' @param doubleEntrySuffix Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).
+#' @param type Analysis method one of c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS")
+#' @param data If provided, dzData and mzData are treated as levels of zyg to select() MZ and DZ data sets (default = NULL)
+#' @param zyg If data provided, this column is used to select rows by zygosity (Default = "zygosity")
+#' @param allContinuousMethod "cumulants" or "marginals". Used in all-continuous WLS data to determine if a means model needed.
+#' @param autoRun Whether to run the model (default), or just to create it and return without running.
+#' @param intervals Whether to run mxCI confidence intervals (default = FALSE)
+#' @param tryHard Default ('no') uses normal mxRun. "yes" uses mxTryHard. Other options: "ordinal", "search", "auto" (picks to suit the model)
+#' @param optimizer Optionally set the optimizer (default NULL does nothing).
+#' @param dzAr The DZ genetic correlation (defaults to .5, vary to examine assortative mating).
+#' @param dzCr The DZ "C" correlation (defaults to 1: set to .25 to make an ADE model).
+#' @param numObsDZ Number of DZ twins: Set this if you input covariance data.
+#' @param numObsMZ Number of MZ twins: Set this if you input covariance data.
+#' @param weightVar If provided, a vector objective will be used to weight the data. (default = NULL).
+#' @param equateMeans Whether to equate the means across twins (defaults to TRUE).
+#' @param addStd Whether to add the algebras to compute a std model (defaults to TRUE).
+#' @param addCI Whether to add intervals to compute CIs (defaults to TRUE). CIs are added only when `addStd` is also `TRUE`.
+#' @param freeLowerA Whether to free the lower triangle of the as specific matrix (default = FALSE).
+#' @param freeLowerC Whether to free the lower triangle of the cs specific matrix (default = FALSE).
+#' @param freeLowerE Whether to free the lower triangle of the es specific matrix (default = FALSE).
+#' @return - [OpenMx::mxModel()] of subclass MxModelIP_DE
+#' @export
+#' @family Twin Modeling Functions
+#' @seealso - [umx_make_double_entry_data()], [umxIP()], [umxACE_DE()], [umxCP_DE()], [plot()], [umxSummary()], [umxModify()], [umxCompare()]
+#' @examples
+#' \dontrun{
+#' data(twinData)
+#' twinData = umx_scale_wide_twin_data(data = twinData, varsToScale = "wt", sep = "")
+#' cuts = quantile(twinData$wt1, probs = 0.2, na.rm = TRUE)
+#' prep = umx_make_double_entry_data(twinData, cols = list(wt = cuts), sep = "")
+#' mzData = prep[prep$zygosity %in% "MZFF", ]
+#' dzData = prep[prep$zygosity %in% "DZFF", ]
+#' m1 = umxIP_DE(selDVs = c("wt_cont", "wt_cens"), sep = "",
+#' 	dzData = dzData, mzData = mzData)
+#' umxSummary(m1)
+#' plot(m1)
+#' }
+umxIP_DE <- function(name = "IP_DE", selDVs, selCovs = NULL, dzData = NULL, mzData = NULL, sep = "_T", nFac = c(a = 1, c = 1, e = 1), data = NULL, zyg = "zygosity", fixCensorThresholds = c("yes", "auto", "no"), censorCuts = NULL, doubleEntrySuffix = c("_cont", "_cens"), type = c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS"), numObsDZ = NULL, numObsMZ = NULL, allContinuousMethod = c("cumulants", "marginals"), autoRun = getOption("umx_auto_run"), intervals = FALSE, tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL, dzAr = .5, dzCr = 1, weightVar = NULL, equateMeans = TRUE, addStd = TRUE, addCI = TRUE, freeLowerA = FALSE, freeLowerC = FALSE, freeLowerE = FALSE) {
+	tryHard = match.arg(tryHard)
+	type    = match.arg(type)
+	allContinuousMethod = match.arg(allContinuousMethod)
+	fixCensorThresholds = match.arg(fixCensorThresholds)
+	nSib    = 2 # Number of siblings in a twin pair (IP_DE supports two only, as umxIP).
+
+	# if data provided create twin files 
+	if(!is.null(data)){
+		if(is.null(sep)){ sep = "_T" }
+		# Avoid ingesting tibbles
+		if("tbl" %in% class(data)){
+			data = as.data.frame(data)
+		}
+		if (is.null(mzData)) { mzData = "MZ" }
+		if (is.null(dzData)) { dzData = "DZ" }
+		mzData = data[data[,zyg] %in% mzData, ]
+		dzData = data[data[,zyg] %in% dzData, ]
+	}else{
+		# avoid ingesting tibbles
+		if("tbl" %in% class(mzData)){
+			mzData = as.data.frame(mzData)
+			dzData = as.data.frame(dzData)
+		}
+	}
+
+	# Parse selDVs: pure continuous base names and/or adjacent double-entry pairs
+	s1 = doubleEntrySuffix[1]
+	s2 = doubleEntrySuffix[2]
+	doubleEntryPairs = list()
+	i = 1
+	while (i <= length(selDVs)) {
+		v1 = selDVs[i]
+		if (endsWith(v1, s1)) {
+			# Continuous half of a double-entry pair: next name must be matching _cens
+			if (i >= length(selDVs)) {
+				stop("Polite note: Double-entry variable '", v1, "' needs an adjacent '", s2, "' partner (e.g. c(\"wt_cont\", \"wt_cens\")). Prep with umx_make_double_entry_data().")
+			}
+			v2 = selDVs[i + 1]
+			if (!endsWith(v2, s2)) {
+				stop("Polite note: '", v1, "' must be followed immediately by its '", s2, "' partner (got '", v2, "'). Prep with umx_make_double_entry_data().")
+			}
+			prefix1 = substr(v1, 1, nchar(v1) - nchar(s1))
+			prefix2 = substr(v2, 1, nchar(v2) - nchar(s2))
+			if (prefix1 != prefix2) {
+				stop("Polite note: Double-entry pair prefixes must match: '", v1, "' and '", v2, "'. Prep with umx_make_double_entry_data().")
+			}
+			doubleEntryPairs[[length(doubleEntryPairs) + 1]] = c(v1, v2)
+			i = i + 2
+		} else if (endsWith(v1, s2)) {
+			stop("Polite note: '", v1, "' must be preceded immediately by its '", s1, "' partner (e.g. c(\"wt_cont\", \"wt_cens\")). Prep with umx_make_double_entry_data().")
+		} else {
+			# Fully observed continuous trait (base name expanded via sep)
+			i = i + 1
+		}
+	}
+	if (length(doubleEntryPairs) < 1) {
+		stop("Polite note: umxIP_DE requires at least one double-entry pair (e.g. c(\"wt_cont\", \"wt_cens\")). Prep censored traits with umx_make_double_entry_data(). For all-continuous IP models use umxIP().")
+	}
+
+	oldOptimizer = NULL
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
+	xmu_twin_check(selDVs= selDVs, sep = sep, dzData = dzData, mzData = mzData, enforceSep = FALSE, nSib = nSib, optimizer = optimizer)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
+
+	# Add nFac to base name if no user-set name provided.
+	stem = NULL
+	if(dzCr == .25 & (name == "IP_DE")){
+		stem = "IP_ADE"
+	}else if(name == "IP_DE"){
+		stem = "IP"
+	}
+	if(!is.null(stem)){
+		if (length(nFac) == 1){
+			name = paste0(stem, nFac, "fac_DE")
+		}else{
+			name = paste0(stem, paste0(c("a", "c", "e"), nFac, collapse = ""), "_DE")
+		}
+	}
+
+	if(length(nFac) == 1){
+		nFac = c(a = nFac, c = nFac, e = nFac)
+	} else if (length(nFac) == 3){
+		if(is.null(names(nFac))){
+			names(nFac)=c("a","c","e")
+		}
+		if(!all(names(nFac)==c("a","c","e"))){
+			stop("nFac must be named a=, c=, and e=")
+		}
+	}else{
+		stop("nFac must be either 1 number or 3. You gave me ", length(nFac))
+	}
+
+	censorMeta = xmu_de_parse_censor_meta(
+		mzData = mzData,
+		dzData = dzData,
+		doubleEntryPairs = doubleEntryPairs,
+		fixCensorThresholds = fixCensorThresholds,
+		censorCuts = censorCuts,
+		doubleEntrySuffix = doubleEntrySuffix
+	)
+	if (length(censorMeta$fixedCuts) > 0 && !is.null(selCovs)) {
+		stop("Polite note: Fixed double-entry censor thresholds (fixCensorThresholds / censorCuts) are not supported with selCovs in this version. Fit without covariates, or leave thresholds free (fixCensorThresholds = \"no\").")
+	}
+
+	# New-style build-block: Expand var names if necessary and make the basic components of a twin model
+	selVars = tvars(selDVs, sep = sep, suffixes = 1:nSib)
+	nVar    = length(selVars)/nSib; # Number of dependent variables per **INDIVIDUAL**
+	model   = xmu_make_TwinSuperModel(name=name, mzData = mzData, dzData = dzData, selDVs = selDVs, selCovs= selCovs, sep = sep, type = type, allContinuousMethod = allContinuousMethod, numObsMZ = numObsMZ, numObsDZ = numObsDZ, nSib= nSib, equateMeans = equateMeans, weightVar = weightVar, verbose= FALSE)
+
+	# Independent Pathway core (as umxIP)
+	top = mxModel(model$top,
+		# "top" defines the algebra of the twin model, which MZ and DZ slave off of
+		# NB: top already has the means model and thresholds matrix added if necessary  - see above
+		# Additive, Common, and Unique environmental paths
+		# Matrices ai, ci, and ei, to store a, c, and e path coefficients for independent general factors
+		umxMatrix("ai", "Full", nVar, nFac['a'], free = TRUE, values = .6, jiggle = .05), # latent common factor Additive genetic path
+		umxMatrix("ci", "Full", nVar, nFac['c'], free = TRUE, values = .0, jiggle = .05), # latent common factor Common environmental path coefficient
+		umxMatrix("ei", "Full", nVar, nFac['e'], free = TRUE, values = .6, jiggle = .05), # latent common factor Unique environmental path coefficient
+		# Matrices as, cs, and es, to store a, c, and e path coefficients for specific factors
+		umxMatrix("as", "Lower", nVar, nVar, free = TRUE, values = .6, jiggle = .05), # Additive genetic path
+		umxMatrix("cs", "Lower", nVar, nVar, free = TRUE, values = .0, jiggle = .05), # Common environmental path
+		umxMatrix("es", "Lower", nVar, nVar, free = TRUE, values = .6, jiggle = .05), # Unique environmental path.
+
+		umxMatrix("dzAr", "Full", 1, 1, free = FALSE, values = dzAr),
+		umxMatrix("dzCr", "Full", 1, 1, free = FALSE, values = dzCr),
+
+		# Multiply by each path coefficient by its inverse to get variance component
+		# Sum the squared independent and specific paths to get total variance in each component
+		mxAlgebra(name = "A", ai%*%t(ai) + as%*%t(as) ), # Additive genetic variance
+		mxAlgebra(name = "C", ci%*%t(ci) + cs%*%t(cs) ), # Common environmental variance
+		mxAlgebra(name = "E", ei%*%t(ei) + es%*%t(es) ), # Unique environmental variance
+
+		mxAlgebra(name = "ACE", A+C+E),
+		mxAlgebra(name = "AC" , A+C  ),
+		mxAlgebra(name = "hAC", (dzAr %x% A) + (dzCr %x% C)),
+		mxAlgebra(rbind (cbind(ACE, AC),
+		                 cbind(AC , ACE)), dimnames = list(selVars, selVars), name = "expCovMZ"),
+		mxAlgebra(rbind (cbind(ACE, hAC),
+		                 cbind(hAC, ACE)), dimnames = list(selVars, selVars), name = "expCovDZ"),
+
+		# Algebra to compute total variances and standard deviations (diagonal only)
+		mxMatrix("I", nrow = nVar, name = "I"),
+		mxAlgebra(solve(sqrt(I * ACE)), name = "iSD")
+	)
+
+	# Apply equality constraints for double-entry pairs in top model.
+	# Contiguous pair (cont, cens): same independent loadings and specific paths;
+	# entire "cens" specific factor column fixed at 0 (otherwise multi-DE
+	# leaves phantom free columns).
+	for (pair in doubleEntryPairs) {
+		v1 = pair[1]
+		v2 = pair[2]
+		idx1 = which(selDVs == v1)
+		idx2 = which(selDVs == v2)
+		if (length(idx1) == 0 || length(idx2) == 0) next
+
+		if (idx2 != idx1 + 1) {
+			stop("Double entry variables in pair must be adjacent in selDVs: ", v1, " and ", v2)
+		}
+
+		# Independent loadings (Full): equate censored row to continuous row
+		for (matName in c("ai", "ci", "ei")) {
+			nf = nFac[substr(matName, 1, 1)]
+			mat = top[[matName]]
+			for (c in 1:nf) {
+				mat$labels[idx2, c] = mat$labels[idx1, c]
+				mat$free[idx2, c]   = mat$free[idx1, c]
+				mat$values[idx2, c] = mat$values[idx1, c]
+			}
+			top[[matName]] = mat
+		}
+
+		for (matName in c("as", "cs", "es")) {
+			mat = top[[matName]]
+			# Equate cens row to cont row for free loadings into this pair
+			for (c in 1:idx1) {
+				mat$labels[idx2, c] = mat$labels[idx1, c]
+				mat$free[idx2, c]   = mat$free[idx1, c]
+				mat$values[idx2, c] = mat$values[idx1, c]
+			}
+			# Zero entire lower-triangular column idx2 (phantom factor for multi-DE)
+			for (r in idx2:nVar) {
+				mat$free[r, idx2] = FALSE
+				mat$values[r, idx2] = 0
+				mat$labels[r, idx2] = as.character(NA)
+				mat$lbound[r, idx2] = as.numeric(NA)
+				mat$ubound[r, idx2] = as.numeric(NA)
+			}
+			top[[matName]] = mat
+		}
+	}
+
+	model = mxModel(model, top)
+
+	if(!freeLowerA){
+		toset  = model$top$matrices$as$labels[lower.tri(model$top$matrices$as$labels)]
+		toset  = toset[!is.na(toset)]
+		if(length(toset) > 0){
+			model = omxSetParameters(model, labels = toset, free = FALSE, values = 0)
+		}
+	}
+
+	if(!freeLowerC){
+		toset  = model$top$matrices$cs$labels[lower.tri(model$top$matrices$cs$labels)]
+		toset  = toset[!is.na(toset)]
+		if(length(toset) > 0){
+			model = omxSetParameters(model, labels = toset, free = FALSE, values = 0)
+		}
+	}
+
+	if(!freeLowerE){
+		toset  = model$top$matrices$es$labels[lower.tri(model$top$matrices$es$labels)]
+		toset  = toset[!is.na(toset)]
+		if(length(toset) > 0){
+			model = omxSetParameters(model, labels = toset, free = FALSE, values = 0)
+		}
+	} else {
+		# set the first column off, bar r1
+		model = omxSetParameters(model, labels = "es_r[^1]0-9?c1", free = FALSE, values = 0)
+	}
+
+	if(addStd){
+		newTop = mxModel(model$top,
+			# nVar Identity matrix
+			mxMatrix("I", nrow = nVar, name = "I"),
+			# inverse of standard deviation diagonal  (same as "(\sqrt(I.Vtot))~"
+			mxAlgebra(solve(sqrt(I * ACE)), name = "SD"),
+			# Standard general path coefficients
+			mxAlgebra(SD %*% ai, name = "ai_std"), # standardized ai
+			mxAlgebra(SD %*% ci, name = "ci_std"), # standardized ci
+			mxAlgebra(SD %*% ei, name = "ei_std"), # standardized ei
+			# Standardize specific path coefficients
+			mxAlgebra(SD %*% as, name = "as_std"), # standardized as
+			mxAlgebra(SD %*% cs, name = "cs_std"), # standardized cs
+			mxAlgebra(SD %*% es, name = "es_std")  # standardized es
+		)
+		model = mxModel(model, newTop)
+		if(addCI){
+			model = mxModel(model, mxCI(c('top.ai_std', 'top.ci_std', 'top.ei_std', 'top.as_std', 'top.cs_std', 'top.es_std')))
+		}
+	}
+	# --- DE identification (post-supermodel; do not edit xmuTwinSuper_SomeBinary) ---
+	# Stock binary packaging forces mean@0 and Vtot ==1 on _cens; path equating then
+	# forces continuous partner variance to 1 (wrong for kg/cm). For every DE pair:
+	#   - release Vtot==1 so trait variance is free
+	#   - free shared mean cont=cens (one location in data units)
+	#   - if known cut: fix threshold at c; else leave threshold free (estimate cut in data units)
+	# Map every DE pair cont/cens bases for mean equate + V release
+	allContByCens = character(0)
+	allCensBases = character(0)
+	for (pair in doubleEntryPairs) {
+		allContByCens[pair[2]] = pair[1]
+		allCensBases = c(allCensBases, pair[2])
+	}
+	# Fixed cuts only for named pairs; free tau for other DE pairs
+	fixedCuts = censorMeta$fixedCuts
+	# Optional free-tau starts from prep cuts (even when not fixing)
+	freeTauStarts = numeric(0)
+	attrList = attr(mzData, "umxDoubleEntry")
+	if (is.null(attrList)) attrList = attr(dzData, "umxDoubleEntry")
+	if (!is.null(attrList$pairs)) {
+		for (p in attrList$pairs) {
+			if (isTRUE(p$fixable) && is.finite(p$cut) && p$cens %in% names(allContByCens)) {
+				freeTauStarts[p$cens] = as.numeric(p$cut)
+			}
+		}
+	}
+	model = xmu_de_apply_censor_thresholds(
+		model = model,
+		fixedCuts = fixedCuts,
+		contByCens = allContByCens,
+		selDVs = selDVs,
+		sep = sep,
+		nSib = nSib,
+		equateMeansWithCont = TRUE,
+		freeVariance = TRUE,
+		equateMeansForAllPairs = TRUE,
+		freeTauStarts = freeTauStarts
+	)
+	for (censBase in names(fixedCuts)) {
+		message("umx note: fixed double-entry threshold for ", censBase, " at ", fixedCuts[[censBase]], " (means cont=cens; trait variance free).")
+	}
+	freeThreshPairs = setdiff(allCensBases, names(fixedCuts))
+	if (length(freeThreshPairs) > 0) {
+		message("umx note: free double-entry threshold(s) for ", paste(freeThreshPairs, collapse = ", "), " (means cont=cens; trait variance free -- not binary V=1).")
+	}
+
+	model  = omxAssignFirstParameters(model) # ensure parameters with the same label have the same start value... means, for instance.
+	model = as(model, "MxModelIP_DE") # set class so that S3 plot() and umxSummary dispatch
 	# as() strips custom attributes -- set umxDE metadata only after cast
 	attr(model, "umxDE") = list(
 		fixedCensorThresholds = length(fixedCuts) > 0,
@@ -558,7 +1345,7 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 #'   listing per-trait cut, side, and whether the cut is fixable in a model.
 #' @export
 #' @family Twin Modeling Functions
-#' @seealso - [umxACE_DE()], [umxRAM_DE()], [plot()], [umxSummary()], [umxModify()], [umxCompare()]
+#' @seealso - [umxACE_DE()], [umxCP_DE()], [umxIP_DE()], [umxRAM_DE()], [plot()], [umxSummary()], [umxModify()], [umxCompare()]
 #' @examples
 #' \dontrun{
 #' data(twinData)
@@ -588,7 +1375,7 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 	
 	for (varName in names(cols)) {
 		rule = cols[[varName]]
-		parsed = xmu_ace_de_parse_censor_rule(rule)
+		parsed = xmu_de_parse_censor_rule(rule)
 		side = parsed$side
 
 		if (is.null(userLevels)) {
@@ -700,7 +1487,7 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 #' @param rule Numeric scalar/length-2, character comparison, or function.
 #' @return list with \code{side}, \code{cut}, \code{fixable}, \code{ruleRepr}.
 #' @family xmu internal not for end user
-xmu_ace_de_parse_censor_rule <- function(rule) {
+xmu_de_parse_censor_rule <- function(rule) {
 	ruleRepr = if (is.function(rule)) {
 		"<function>"
 	} else if (is.character(rule)) {
@@ -761,7 +1548,7 @@ xmu_ace_de_parse_censor_rule <- function(rule) {
 #' @param doubleEntrySuffix c("_cont","_cens").
 #' @return list with \code{fixedCuts} (named by cens base), \code{contByCens}, \code{sideByCens}.
 #' @family xmu internal not for end user
-xmu_ace_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensorThresholds, censorCuts = NULL, doubleEntrySuffix = c("_cont", "_cens")) {
+xmu_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensorThresholds, censorCuts = NULL, doubleEntrySuffix = c("_cont", "_cens")) {
 	fixedCuts = numeric(0)
 	contByCens = character(0)
 	sideByCens = character(0)
@@ -872,7 +1659,7 @@ xmu_ace_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCe
 #' @param freeTauStarts optional named numeric starts for free thresholds (data units); default continuous mean.
 #' @return modified model.
 #' @family xmu internal not for end user
-xmu_ace_de_apply_censor_thresholds <- function(model, fixedCuts, contByCens, selDVs, sep, nSib = 2, equateMeansWithCont = TRUE, freeVariance = TRUE, equateMeansForAllPairs = TRUE, freeTauStarts = NULL) {
+xmu_de_apply_censor_thresholds <- function(model, fixedCuts, contByCens, selDVs, sep, nSib = 2, equateMeansWithCont = TRUE, freeVariance = TRUE, equateMeansForAllPairs = TRUE, freeTauStarts = NULL) {
 	dev = model$top$deviations_for_thresh
 	if (is.null(dev)) {
 		stop("Polite note: no deviations_for_thresh; cannot set double-entry thresholds.")
@@ -961,7 +1748,7 @@ xmu_ace_de_apply_censor_thresholds <- function(model, fixedCuts, contByCens, sel
 	}
 
 	if (isTRUE(freeVariance) && length(vtotIdxToRelease) > 0) {
-		model = xmu_ace_de_release_binary_v1(model, vtotIndices = unique(vtotIdxToRelease))
+		model = xmu_de_release_binary_v1(model, vtotIndices = unique(vtotIdxToRelease))
 	}
 	return(model)
 }
@@ -975,7 +1762,7 @@ xmu_ace_de_apply_censor_thresholds <- function(model, fixedCuts, contByCens, sel
 #' @param vtotIndices Integer diagonal indices into \code{Vtot} to stop constraining at 1.
 #' @return modified model.
 #' @family xmu internal not for end user
-xmu_ace_de_release_binary_v1 <- function(model, vtotIndices) {
+xmu_de_release_binary_v1 <- function(model, vtotIndices) {
 	if (length(vtotIndices) < 1) {
 		return(model)
 	}
@@ -1116,6 +1903,350 @@ umxPlotACE_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std 
 #' @rdname umxPlotACE_DE
 #' @export
 plot.MxModelACE_DE <- umxPlotACE_DE
+
+#' Draw a graphical figure for a double-entry Common Pathway model
+#'
+#' Plot a double-entry Common Pathway model ([umxCP_DE()]) as a path diagram.
+#' Redundant `_cont` rows and fixed-zero phantom factor columns are omitted;
+#' each censored trait appears once, under its `_cens` name.
+#'
+#' Options include digits (rounding), showing means or not, standardization, and which output format is desired.
+#'
+#' @param x A fitted [umxCP_DE()] model to plot.
+#' @param means Whether to show means (default = FALSE).
+#' @param std Whether to standardize the model (default = TRUE).
+#' @param digits How many decimals to print (default = 2).
+#' @param showFixed Whether to draw fixed parameters (default = TRUE).
+#' @param file The name of the dot file to write (default = "name").
+#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param SEstyle Deprecated: use `uncertainty = "SE"` instead.
+#' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE).
+#' @param showCIs Whether to show confidence intervals (default = TRUE).
+#' @param uncertainty What uncertainty to show: "none" (default), "SE", or "CI".
+#' @param ... Additional (optional) parameters passed to `xmu_dot_maker()`.
+#' @return - optionally returns the dot code string.
+#' @export
+#' @family Plotting functions
+#' @seealso - [plot()], [umxSummary()], [umxCP_DE()]
+#' @references <https://github.com/tbates/umx>
+umxPlotCP_DE <- function(x = NA, means = FALSE, std = TRUE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+	format = match.arg(format)
+	model  = x # just to emphasise that x has to be a model
+	umx_check_model(model, "MxModelCP_DE", callingFn = "umxPlotCP_DE")
+
+	# Handle deprecated SEstyle parameter and map it to uncertainty
+	if(missing(uncertainty)){
+		if(!missing(SEstyle) && !identical(SEstyle, FALSE)){
+			message("Polite note: SEstyle is deprecated. Please use uncertainty = \"SE\" instead.")
+			uncertainty = "SE"
+		} else {
+			uncertainty = "none"
+		}
+	} else {
+		uncertainty = match.arg(uncertainty)
+	}
+
+	# Gate stored-interval lookup on std (as umxPlotACE does): standardized intervals
+	# must never be pasted onto an unstandardized diagram. Unstandardized diagrams stay bare.
+	if(!isTRUE(std)){
+		showCIs = FALSE
+	}
+
+	if(std){ model = xmu_standardize_CP(model) }
+
+	# SEstyle (deprecated) is consumed above; from here SEstyle is the render flag for xmu_dot_mat2dot.
+	if(uncertainty == "SE" && isTRUE(std)){
+		# SEs come only from the fresh table: never derive them from stored rows.
+		# Fresh comes from x (as in umxSummaryCP), so plot and summary show the same values.
+		# Unstandardized diagrams stay bare: fresh intervals are standardized.
+		SEstyle = TRUE
+		twinInfo = xmu_twin_intervals(x, what = "SE", callingFn = "umxPlotCP_DE")
+		if(is.null(twinInfo$fresh)){
+			showCIs = FALSE
+		} else {
+			tmpOut = model@output
+			tmpOut$confidenceIntervals = twinInfo$fresh
+			model@output = tmpOut
+		}
+	} else if(uncertainty == "CI" && isTRUE(showCIs)){
+		# CI shows whatever is stored (rendered by the path below); tip when nothing is stored.
+		twinInfo = xmu_twin_intervals(x, what = "CI", callingFn = "umxPlotCP_DE")
+		if(is.null(twinInfo$cis)){
+			showCIs = FALSE
+		}
+	}
+
+	nFac   = dim(model$top$a_cp$labels)[[1]]
+	nVar   = dim(model$top$as$values)[[1]]
+	selDVs = dimnames(model$MZ$data$observed)[[2]]
+	allDVs = sub("(_T)?[0-9]$", "", selDVs[1:(nVar)]) # trim "_Tn" from end
+
+	# Rows: drop _cont (plot cens + pure continuous). Cols: factor columns = pure + _cont (not cens phantoms).
+	contIdx = grep("_cont$", allDVs)
+	censIdx = grep("_cens$", allDVs)
+	pureIdx = setdiff(1:nVar, c(contIdx, censIdx))
+	keepIdx = sort(c(pureIdx, censIdx))
+	keepColIdx = sort(c(pureIdx, contIdx))
+	if (length(keepIdx) < 1) {
+		keepIdx = 1:nVar
+		keepColIdx = 1:nVar
+	}
+	if (length(keepColIdx) != length(keepIdx)) {
+		# Fallback: square on keepIdx if counts mismatch
+		keepColIdx = keepIdx
+	}
+	keepDVs = allDVs[keepIdx]
+	nKeep = length(keepIdx)
+
+	cpLoad = umxMatrix("cp_loadings", type = "Full", nrow = nKeep, ncol = nFac,
+		free   = model$top$cp_loadings$free[keepIdx, , drop = FALSE],
+		values = model$top$cp_loadings$values[keepIdx, , drop = FALSE],
+		labels = model$top$cp_loadings$labels[keepIdx, , drop = FALSE]
+	)
+	asMat = umxMatrix("as", type = "Lower", nrow = nKeep, ncol = nKeep,
+		free   = model$top$as$free[keepIdx, keepColIdx, drop = FALSE],
+		values = model$top$as$values[keepIdx, keepColIdx, drop = FALSE],
+		labels = model$top$as$labels[keepIdx, keepColIdx, drop = FALSE]
+	)
+	csMat = umxMatrix("cs", type = "Lower", nrow = nKeep, ncol = nKeep,
+		free   = model$top$cs$free[keepIdx, keepColIdx, drop = FALSE],
+		values = model$top$cs$values[keepIdx, keepColIdx, drop = FALSE],
+		labels = model$top$cs$labels[keepIdx, keepColIdx, drop = FALSE]
+	)
+	esMat = umxMatrix("es", type = "Lower", nrow = nKeep, ncol = nKeep,
+		free   = model$top$es$free[keepIdx, keepColIdx, drop = FALSE],
+		values = model$top$es$values[keepIdx, keepColIdx, drop = FALSE],
+		labels = model$top$es$labels[keepIdx, keepColIdx, drop = FALSE]
+	)
+
+	out = list(str = "", latents = c(), manifests = c())
+	out = xmu_dot_mat2dot(model$top$a_cp, cells = "diag", from = "rows", toLabel = "common", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	out = xmu_dot_mat2dot(model$top$c_cp, cells = "diag", from = "rows", toLabel = "common", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	out = xmu_dot_mat2dot(model$top$e_cp, cells = "diag", from = "rows", toLabel = "common", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+
+	# 2. Factor correlations on the lower
+	# from = "<name><rowNum>"; target = "<name><colNum>"
+	out = xmu_dot_mat2dot(model$top$a_cp, cells = "lower", from = "cols", arrows = "both", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	out = xmu_dot_mat2dot(model$top$c_cp, cells = "lower", from = "cols", arrows = "both", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	out = xmu_dot_mat2dot(model$top$e_cp, cells = "lower", from = "cols", arrows = "both", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+
+	# Process "cp_loadings" nManifests * nFactors matrix: latents into common paths.
+	out = xmu_dot_mat2dot(cpLoad, cells= "any", toLabel= keepDVs, from= "cols", fromLabel= "common", fromType= "latent", showFixed = showFixed, p= out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+
+	# Process "as" matrix
+	out = xmu_dot_mat2dot(asMat, cells = "any", toLabel = keepDVs, from = "rows", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	out = xmu_dot_mat2dot(csMat, cells = "any", toLabel = keepDVs, from = "rows", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	out = xmu_dot_mat2dot(esMat, cells = "any", toLabel = keepDVs, from = "rows", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+
+	# Process "expMean" 1 * nVar matrix
+	if(means){
+		if(!is.null(model$top$expMean)){
+			meanMat = umxMatrix("expMean", type = "Full", nrow = 1, ncol = nKeep,
+				free   = model$top$expMean$free[1, keepIdx, drop = FALSE],
+				values = model$top$expMean$values[1, keepIdx, drop = FALSE],
+				labels = model$top$expMean$labels[1, keepIdx, drop = FALSE]
+			)
+			out = xmu_dot_mat2dot(meanMat, cells = "left", toLabel = keepDVs, from = "rows", fromLabel = "one", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+		}
+	}
+	preOut  = xmu_dot_define_shapes(latents = out$latents, manifests = keepDVs[1:nKeep])
+	top     = xmu_dot_rank(out$latents, "^[ace]_cp", "min")
+	bottom  = xmu_dot_rank(out$latents, "^[ace]s[0-9]+$", "max")
+
+	label = model$name
+	splines = "FALSE"
+	digraph = paste0(
+		"digraph G {\n\t",
+		'label="', label, '";\n\t',
+		"splines = \"", splines, "\";\n",
+		preOut,
+		top, bottom,
+		out$str, "\n}"
+	)
+
+	if(format != "current"){
+		tmp = umx_set_plot_format(silent=TRUE)
+		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		umx_set_plot_format(tmp)
+		if(res$visible) res$value else invisible(res$value)
+	}else{
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		if(res$visible) res$value else invisible(res$value)
+	}
+}
+
+#' @rdname umxPlotCP_DE
+#' @export
+plot.MxModelCP_DE <- umxPlotCP_DE
+
+
+#' Draw a graphical figure for a double-entry Independent Pathway model
+#'
+#' Plot a double-entry Independent Pathway model ([umxIP_DE()]) as a path diagram.
+#' Redundant `_cont` rows and fixed-zero phantom factor columns are omitted;
+#' each censored trait appears once, under its `_cens` name.
+#'
+#' Options include digits (rounding), showing means or not, standardization, and which output format is desired.
+#'
+#' @param x A fitted [umxIP_DE()] model to plot.
+#' @param file The name of the dot file to write (default = "name").
+#' @param digits How many decimals to print (default = 2).
+#' @param means Whether to show means (default = FALSE).
+#' @param std Whether to standardize the model (default = TRUE).
+#' @param showFixed Whether to draw fixed parameters (default = TRUE).
+#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param SEstyle Deprecated: use `uncertainty = "SE"` instead.
+#' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE).
+#' @param showCIs Whether to show confidence intervals (default = TRUE).
+#' @param uncertainty What uncertainty to show: "none" (default), "SE", or "CI".
+#' @param ... Additional (optional) parameters passed to `xmu_dot_maker()`.
+#' @return - optionally returns the dot code string.
+#' @export
+#' @family Plotting functions
+#' @seealso - [plot()], [umxSummary()], [umxIP_DE()]
+#' @references <https://github.com/tbates/umx>
+umxPlotIP_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, showFixed = TRUE, format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+	format = match.arg(format)
+	model = x # Just to emphasize that x has to be a model
+	umx_check_model(model, "MxModelIP_DE", callingFn = "umxPlotIP_DE")
+
+	# Handle deprecated SEstyle parameter and map it to uncertainty
+	if(missing(uncertainty)){
+		if(!missing(SEstyle) && !identical(SEstyle, FALSE)){
+			message("Polite note: SEstyle is deprecated. Please use uncertainty = \"SE\" instead.")
+			uncertainty = "SE"
+		} else {
+			uncertainty = "none"
+		}
+	} else {
+		uncertainty = match.arg(uncertainty)
+	}
+
+	# Gate stored-interval lookup on std (as umxPlotACE does): standardized intervals
+	# must never be pasted onto an unstandardized diagram. Unstandardized diagrams stay bare.
+	if(!isTRUE(std)){
+		showCIs = FALSE
+	}
+
+	if(std){
+		model = xmu_standardize_IP(model)
+	}
+
+	# SEstyle (deprecated) is consumed above; from here SEstyle is the render flag for xmu_dot_mat2dot.
+	if(uncertainty == "SE" && isTRUE(std)){
+		# SEs come only from the fresh table: never derive them from stored rows.
+		# Fresh comes from x (as in umxSummaryIP), so plot and summary show the same values.
+		# Unstandardized diagrams stay bare: fresh intervals are standardized.
+		SEstyle = TRUE
+		twinInfo = xmu_twin_intervals(x, what = "SE", callingFn = "umxPlotIP_DE")
+		if(is.null(twinInfo$fresh)){
+			showCIs = FALSE
+		} else {
+			tmpOut = model@output
+			tmpOut$confidenceIntervals = twinInfo$fresh
+			model@output = tmpOut
+		}
+	} else if(uncertainty == "CI" && isTRUE(showCIs)){
+		# CI shows whatever is stored (rendered by the path below); tip when nothing is stored.
+		twinInfo = xmu_twin_intervals(x, what = "CI", callingFn = "umxPlotIP_DE")
+		if(is.null(twinInfo$cis)){
+			showCIs = FALSE
+		}
+	}
+
+	# 1. get vars from rows of as matrix
+	nVar   = dim(model$top$as$values)[[1]]
+	selDVs = dimnames(model$MZ$data$observed)[[2]]
+	allDVs = sub("(_T)?[0-9]$", "", selDVs[1:(nVar)]) # trim "_Tn" from end
+
+	# Rows: drop _cont (plot cens + pure continuous). Cols: factor columns = pure + _cont (not cens phantoms).
+	contIdx = grep("_cont$", allDVs)
+	censIdx = grep("_cens$", allDVs)
+	pureIdx = setdiff(1:nVar, c(contIdx, censIdx))
+	keepIdx = sort(c(pureIdx, censIdx))
+	keepColIdx = sort(c(pureIdx, contIdx))
+	if (length(keepIdx) < 1) {
+		keepIdx = 1:nVar
+		keepColIdx = 1:nVar
+	}
+	if (length(keepColIdx) != length(keepIdx)) {
+		# Fallback: square on keepIdx if counts mismatch
+		keepColIdx = keepIdx
+	}
+	keepDVs = allDVs[keepIdx]
+	nKeep = length(keepIdx)
+
+	out = list(str = "", latents = c(), manifests = c())
+
+	# 1. Collect ai (the independent latent factors)
+	for (matName in c("ai", "ci", "ei")) {
+		nf = dim(model$top[[matName]]$values)[[2]]
+		sub = umxMatrix(matName, type = "Full", nrow = nKeep, ncol = nf,
+			free   = model$top[[matName]]$free[keepIdx, , drop = FALSE],
+			values = model$top[[matName]]$values[keepIdx, , drop = FALSE],
+			labels = model$top[[matName]]$labels[keepIdx, , drop = FALSE]
+		)
+		out = xmu_dot_mat2dot(sub, cells = "any", toLabel = keepDVs, from = "cols", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	}
+
+	# 2 collect as (the specific latent factors)
+	for (matName in c("as", "cs", "es")) {
+		sub = umxMatrix(matName, type = "Lower", nrow = nKeep, ncol = nKeep,
+			free   = model$top[[matName]]$free[keepIdx, keepColIdx, drop = FALSE],
+			values = model$top[[matName]]$values[keepIdx, keepColIdx, drop = FALSE],
+			labels = model$top[[matName]]$labels[keepIdx, keepColIdx, drop = FALSE]
+		)
+		out = xmu_dot_mat2dot(sub, cells = "diag", toLabel = keepDVs, from = "rows", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+	}
+
+	# Process "expMean" 1 * nVar matrix e.g. "expMean_gff_T1"
+	if(means){
+		if(!is.null(model$top$expMean)){
+			meanMat = umxMatrix("expMean", type = "Full", nrow = 1, ncol = nKeep,
+				free   = model$top$expMean$free[1, keepIdx, drop = FALSE],
+				values = model$top$expMean$values[1, keepIdx, drop = FALSE],
+				labels = model$top$expMean$labels[1, keepIdx, drop = FALSE]
+			)
+			out = xmu_dot_mat2dot(meanMat, cells = "left", toLabel = keepDVs, from = "rows", fromLabel = "one", fromType = "latent", showFixed = showFixed, p = out, model = model, SEstyle = SEstyle, digits = digits, showCIs = showCIs)
+		}
+	}
+
+	preOut  = xmu_dot_define_shapes(latents = out$latents, manifests = keepDVs[1:nKeep])
+	top     = xmu_dot_rank(out$latents, "^[ace]i", "min")
+	bottom  = xmu_dot_rank(out$latents, "^[ace]s", "max")
+
+	label = model$name
+	splines = "FALSE"
+
+	digraph = paste0(
+		"digraph G {\n\t",
+		'label="', label, '";\n\t',
+		"splines = \"", splines, "\";\n",
+		preOut,
+		top,
+		bottom,
+		out$str, "\n}"
+	)
+
+	if(format != "current"){
+		tmp = umx_set_plot_format(silent=TRUE)
+		umx_set_plot_format(format)
+		on.exit(umx_set_plot_format(tmp), add = TRUE)
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		umx_set_plot_format(tmp)
+		if(res$visible) res$value else invisible(res$value)
+	}else{
+		res = withVisible(xmu_dot_maker(model, file, digraph, strip_zero = strip_zero))
+		if(res$visible) res$value else invisible(res$value)
+	}
+}
+
+#' @rdname umxPlotIP_DE
+#' @export
+plot.MxModelIP_DE <- umxPlotIP_DE
+
 
 
 #' Present results of a double-entry twin ACE model (umxACE_DE)
@@ -1325,6 +2456,384 @@ umxSummaryACE_DE <- function(model, digits = 2, comparison = NULL, std = TRUE, s
 
 #' @export
 umxSummary.MxModelACE_DE <- umxSummaryACE_DE
+
+#' Present results of a double-entry Common Pathway model (umxCP_DE)
+#'
+#' Summarize a double-entry censored Common Pathway model as returned by [umxCP_DE()].
+#' Automatically filters out redundant `_cont` rows and fixed-zero factor columns from parameter tables,
+#' while displaying all means (`_cont` mean and `_cens` threshold).
+#'
+#' @param model A fitted [OpenMx::mxModel()] of class `MxModelCP_DE` to summarize.
+#' @param digits How many decimals to print (default = 2).
+#' @param std Whether to standardize parameter estimates (default = TRUE).
+#' @param CIs Deprecated: use `uncertainty` instead.
+#' @param uncertainty What uncertainty to show: "CI" (default), "SE", or "none".
+#' @param showRg Whether to show genetic correlations (default = FALSE).
+#' @param comparison Optional comparison model (default = NULL).
+#' @param report Format to report tables: "markdown" or "html" (default = "markdown").
+#' @param file The name of the dot file to write (default = NA: no plot).
+#' @param returnStd Whether to return the standardized model (default = FALSE).
+#' @param ... Additional arguments.
+#' @return - optionally returns the standardized model.
+#' @export
+#' @family Reporting functions
+#' @seealso - [umxCP_DE()], [umxPlotCP_DE()], [umxSummary()]
+#' @references <https://github.com/tbates/umx>
+umxSummaryCP_DE <- function(model, digits = 2, std = TRUE, CIs = TRUE, uncertainty = c("CI", "SE", "none"), showRg = FALSE, comparison = NULL, report = c("markdown", "html"), file = NA, returnStd = FALSE, ...) {
+	report = match.arg(report)
+
+	# Handle deprecated CIs parameter and map it to uncertainty
+	if(missing(uncertainty)){
+		if(!missing(CIs)){
+			if(is.logical(CIs)){
+				uncertainty = ifelse(CIs, "CI", "none")
+			} else {
+				uncertainty = CIs
+			}
+		} else {
+			uncertainty = "CI"
+		}
+	} else {
+		uncertainty = match.arg(uncertainty)
+	}
+
+	if(typeof(model) == "list"){ # call self recursively
+		for(thisFit in model) {
+			message(paste("Output for Model: ", omxQuotes(thisFit$name), "\n"))
+			umxSummaryCP_DE(thisFit, digits = digits, file = file, returnStd = returnStd, showRg = showRg, comparison = comparison, std = std, CIs = CIs, uncertainty = uncertainty)
+		}
+	} else {
+		umx_check_model(model, "MxModelCP_DE", beenRun = TRUE, callingFn = "umxSummaryCP_DE")
+		xmu_show_fit_or_comparison(model, comparison = comparison, digits = digits)
+		selDVs = xmu_twin_get_var_names(model, source = "expCovMZ", trim = TRUE, twinOneOnly = TRUE)
+		nVar   = length(selDVs)
+		nFac   = dim(model$top$matrices$a_cp)[[1]]
+
+		# Rows: drop _cont (show cens + pure continuous).
+		contIdx = grep("_cont$", selDVs)
+		censIdx = grep("_cens$", selDVs)
+		pureIdx = setdiff(1:nVar, c(contIdx, censIdx))
+		keepIdx = sort(c(pureIdx, censIdx))
+		if (length(keepIdx) < 1) {
+			keepIdx = 1:nVar
+		}
+		nKeep   = length(keepIdx)
+		keepDVs = selDVs[keepIdx]
+
+		commaSep = paste0(umx_set_separator(silent = TRUE), " ")
+		twinInfo = NULL
+		if(uncertainty != "none"){
+			# Fresh intervals come from the fitted model: delta-method SEs are evaluated at the solution.
+			twinInfo = xmu_twin_intervals(model, what = uncertainty)
+		}
+		if(any(c(std, returnStd))) {
+			model = xmu_standardize_CP(model) # Make a standardized copy of model
+		}
+
+		# 1. Create Tables of Common Factor Paths
+		a_cp = model$top$a_cp$values # nFac * nFac matrix of path coefficients flowing into cp_loadings
+		c_cp = model$top$c_cp$values
+		e_cp = model$top$e_cp$values
+
+		# Common factor ACE inputs are std to 1
+		# Bind diag of a_cp, c and e columns into nFac-row matrix
+		commonACE = cbind(diag(a_cp), diag(c_cp), diag(e_cp))
+		commonACE = data.frame(commonACE, row.names = paste("Common.factor", 1:nFac, sep = "."), stringsAsFactors = FALSE);
+		names(commonACE) = c ("A", "C", "E")
+		# Common-factor ACE paths stay on the raw a_cp, c_cp, and e_cp algebras. Smart intervals use those addresses.
+		cpMats = c("a_cp", "c_cp", "e_cp")
+		for(i in 1:nFac){
+			for(j in 1:3){
+				address = paste0("top.", cpMats[j], "[", i, ",", i, "]")
+				commonACE = xmu_paste_intervals(commonACE, i, j, address, twinInfo, digits = digits, commaSep = commaSep, style = uncertainty)
+			}
+		}
+		umx_print(commonACE, digits = digits, zero.print = ".", report = report, caption = "Common Factor Paths")
+
+		if(class(model$top$matrices$a_cp)[1] == "LowerMatrix"){
+			message("You used correlated genetic inputs to the common factor. This is the a_cp matrix")
+			print(a_cp)
+		}
+
+		# 2. Create Table of standardized loadings on Common factors
+		cp_loadings = model$top$cp_loadings$values[keepIdx, , drop = FALSE] # nKeep * nFac matrix
+		cp_loadings = data.frame(cp_loadings, row.names = keepDVs, stringsAsFactors = FALSE);
+		names(cp_loadings) = paste0("CP", 1:length(names(cp_loadings)))
+		# Standardized loadings are requested as top.cp_loadings_std. Raw loadings use top.cp_loadings.
+		loadSuffix = if(isTRUE(std) && !is.null(model$top$cp_loadings_std)) "_std" else ""
+		for(r in 1:nKeep){
+			for(c in 1:nFac){
+				address = paste0("top.cp_loadings", loadSuffix, "[", keepIdx[r], ",", c, "]")
+				cp_loadings = xmu_paste_intervals(cp_loadings, r, c, address, twinInfo, digits = digits, commaSep = commaSep, style = uncertainty)
+			}
+		}
+		umx_print(cp_loadings, digits = digits, zero.print = ".", report =report, caption = "Loadings of each trait on the Common Factors (double-entry _cont rows omitted)")
+
+		# 3. Create Tables of Specific-factor loadings
+		# Stack specific path coefficients together
+		as = model$top$as$values # Specific factor path coefficients
+		cs = model$top$cs$values
+		es = model$top$es$values
+
+		specifics = data.frame(row.names = paste0('Specific ', c('a', 'c', 'e')), stringsAsFactors = FALSE,
+			rbind(diag(as)[keepIdx],
+				  diag(cs)[keepIdx],
+				  diag(es)[keepIdx])
+		)
+		names(specifics) = keepDVs
+		specMats = c("as", "cs", "es")
+		specSuffix = if(isTRUE(std) && !is.null(model$top$as_std)) "_std" else ""
+		for(s in 1:3){
+			for(i in 1:nKeep){
+				address = paste0("top.", specMats[s], specSuffix, "[", keepIdx[i], ",", keepIdx[i], "]")
+				specifics = xmu_paste_intervals(specifics, s, i, address, twinInfo, digits = digits, commaSep = commaSep, style = uncertainty)
+			}
+		}
+		umx_print(specifics, digits = digits, report = report, caption = "Specific-factor loadings (double-entry _cont rows omitted)", zero.print = ".")
+
+		deMeta = attr(model, "umxDE")
+		if (isTRUE(deMeta$fixedCensorThresholds) && length(deMeta$fixedCuts) > 0) {
+			parts = character(0)
+			for (nm in names(deMeta$fixedCuts)) {
+				contNm = deMeta$contByCens[[nm]]
+				if (is.null(contNm)) contNm = sub("_cens$", "_cont", nm)
+				parts = c(parts, paste0(nm, " @ ", deMeta$fixedCuts[[nm]], " (means equated to ", contNm, "; V free)"))
+			}
+			message("Double-entry thresholds fixed: ", paste(parts, collapse = "; "), ".")
+		}
+		# Means: omit _cens (equated to _cont); show pure continuous + _cont only
+		meanVals = NULL
+		meanCaption = NULL
+		if (!is.null(model$top$intercept)) {
+			meanVals = model$top$intercept$values
+			meanCaption = "Means (intercept; _cens columns omitted -- equated to _cont)"
+		} else if (!is.null(model$top$expMean)) {
+			meanVals = model$top$expMean$values
+			meanCaption = "Means (from model$top$expMean; _cens omitted -- equated to _cont)"
+		}
+		if (!is.null(meanVals)) {
+			cn = colnames(meanVals)
+			keepMean = !grepl("_cens", cn)
+			if (any(keepMean)) {
+				meanVals = meanVals[, keepMean, drop = FALSE]
+				row.names(meanVals) = "intercept"
+				umx_print(meanVals, digits = digits, caption = meanCaption, report = report, append = TRUE, sortableDF = TRUE)
+			}
+		}
+
+		if(showRg) {
+			# Make Table of Genetic Correlations
+			# Pre & post multiply covariance matrix by inverse of standard deviations
+			A = model$top$A$values # Variances
+			C = model$top$C$values
+			E = model$top$E$values
+			Vtot = A + C + E; # Total variance
+			nVarIden = diag(nVar)
+
+			rA = tryCatch(solve(sqrt(nVarIden * A)) %*% A %*% solve(sqrt(nVarIden * A)), error = function(err) return(matrix(NA, nVar, nVar))); # genetic correlations
+			rC = tryCatch(solve(sqrt(nVarIden * C)) %*% C %*% solve(sqrt(nVarIden * C)), error = function(err) return(matrix(NA, nVar, nVar))); # C correlations
+			rE = tryCatch(solve(sqrt(nVarIden * E)) %*% E %*% solve(sqrt(nVarIden * E)), error = function(err) return(matrix(NA, nVar, nVar))); # E correlations
+			genetic_correlations = data.frame(cbind(rA[keepIdx, keepIdx, drop = FALSE], rC[keepIdx, keepIdx, drop = FALSE], rE[keepIdx, keepIdx, drop = FALSE]), row.names = keepDVs);
+			# Make a table
+			names(genetic_correlations) = paste0(rep(c("rA", "rC", "rE"), each = nKeep), rep(1:nKeep));
+			umx_print(genetic_correlations, digits = digits, zero.print = ".", report = report, caption = "Genetic Correlations (double-entry _cont rows omitted)")
+		}
+		if(!is.na(file)){
+			umxPlotCP_DE(model, file = file, digits = digits, std = FALSE, means = FALSE)
+		}
+		if(returnStd) {
+			invisible(model)
+		}
+	}
+}
+
+#' @export
+umxSummary.MxModelCP_DE <- umxSummaryCP_DE
+
+
+#' Present results of a double-entry Independent Pathway model (umxIP_DE)
+#'
+#' Summarize a double-entry censored Independent Pathway model as returned by [umxIP_DE()].
+#' Automatically filters out redundant `_cont` rows and fixed-zero factor columns from parameter tables,
+#' while displaying all means (`_cont` mean and `_cens` threshold).
+#'
+#' @param model A fitted [OpenMx::mxModel()] of class `MxModelIP_DE` to summarize.
+#' @param digits How many decimals to print (default = 2).
+#' @param file The name of the dot file to write (default = NA: no plot).
+#' @param std Whether to standardize parameter estimates (default = TRUE).
+#' @param showRg Whether to show genetic correlations (default = FALSE).
+#' @param comparison Optional comparison model (default = NULL).
+#' @param CIs Deprecated: use `uncertainty` instead.
+#' @param uncertainty What uncertainty to show: "CI" (default), "SE", or "none".
+#' @param returnStd Whether to return the standardized model (default = FALSE).
+#' @param report Format to report tables: "markdown" or "html" (default = "markdown").
+#' @param ... Additional arguments.
+#' @return - optionally returns the standardized model.
+#' @export
+#' @family Reporting functions
+#' @seealso - [umxIP_DE()], [umxPlotIP_DE()], [umxSummary()]
+#' @references <https://github.com/tbates/umx>
+umxSummaryIP_DE <- function(model, digits = 2, file = NA, std = TRUE, showRg = FALSE, comparison = NULL, CIs = TRUE, uncertainty = c("CI", "SE", "none"), returnStd = FALSE, report = c("markdown", "html"), ...) {
+	umx_check_model(model, "MxModelIP_DE", beenRun = TRUE, callingFn = "umxSummaryIP_DE")
+
+	# Handle deprecated CIs parameter and map it to uncertainty
+	if(missing(uncertainty)){
+		if(!missing(CIs)){
+			if(is.logical(CIs)){
+				uncertainty = ifelse(CIs, "CI", "none")
+			} else {
+				uncertainty = CIs
+			}
+		} else {
+			uncertainty = "CI"
+		}
+	} else {
+		uncertainty = match.arg(uncertainty)
+	}
+	xmu_show_fit_or_comparison(model, comparison = comparison, digits = digits)
+
+	selDVs = dimnames(model$top.expCovMZ)[[1]]
+	stdFit = model; # If we want to output a model with the standardized values (perhaps for drawing a path diagram)
+	nVar   = length(selDVs)/2;
+	# how to detect how many factors are present?
+	# Calculate standardized variance components
+	ai = mxEval(top.ai, model); # Column of independent path coefficients (nVar * nFac)
+	ci = mxEval(top.ci, model);
+	ei = mxEval(top.ei, model);
+
+	as = mxEval(top.as, model); # nVar * nVar matrix of specific path coefficients (Just diagonal, or possibly Cholesky lower for E)
+	cs = mxEval(top.cs, model);
+	es = mxEval(top.es, model);
+
+	A  = mxEval(top.A , model); # Totaled Variance components (ai + as etc.)
+	C  = mxEval(top.C , model);
+	E  = mxEval(top.E , model);
+
+	nFac     = c(a = dim(ai)[2], c = dim(ci)[2], e = dim(ei)[2]);
+
+	Vtot     = A+C+E; # total variance
+	nVarIden = diag(nVar); # Make up a little nVar Identity matrix using the behavior of diag to make an nVar*nVar Identity matrix
+	SD       = solve(sqrt(nVarIden*Vtot)) # inverse of diagonal matrix of standard deviations  (same as "(\sqrt(I.Vtot))~"
+	ai_std   = SD %*% ai ; # Standardized path coefficients (independent general factors )
+	ci_std   = SD %*% ci ; # Standardized path coefficients (independent general factors )
+	ei_std   = SD %*% ei ; # Standardized path coefficients (independent general factors )
+
+	stdFit@submodels$top$ai@values = ai_std
+	stdFit@submodels$top$ci@values = ci_std
+	stdFit@submodels$top$ei@values = ei_std
+
+	rowNames = sub("(_T)?1$", "", selDVs[1:nVar])
+
+	# Rows: drop _cont (show cens + pure continuous).
+	contIdx = grep("_cont$", rowNames)
+	censIdx = grep("_cens$", rowNames)
+	pureIdx = setdiff(1:nVar, c(contIdx, censIdx))
+	keepIdx = sort(c(pureIdx, censIdx))
+	if (length(keepIdx) < 1) {
+		keepIdx = 1:nVar
+	}
+	nKeep   = length(keepIdx)
+	keepDVs = rowNames[keepIdx]
+
+	std_Estimates = data.frame(cbind(ai_std, ci_std, ei_std)[keepIdx, , drop = FALSE], row.names = keepDVs, stringsAsFactors = FALSE);
+
+	# 1. Make Table of General IP path loadings
+	x = sapply(FUN = seq_len, nFac)
+	names(std_Estimates) = c(paste0("ai", 1:nFac["a"]), paste0("ci", 1:nFac["c"]), paste0("ei", 1:nFac["e"]))
+	commaSep = paste0(umx_set_separator(silent = TRUE), " ")
+	twinInfo = NULL
+	if(uncertainty != "none"){
+		twinInfo = xmu_twin_intervals(model, what = uncertainty)
+	}
+	# The table above is SD %*% ai, which is what top.ai_std stores. Fall back to the raw address when that algebra is absent.
+	stdSuffix = if(is.null(model$top$ai_std)) "" else "_std"
+	blockMats = c(rep("ai", nFac["a"]), rep("ci", nFac["c"]), rep("ei", nFac["e"]))
+	factorIndex = c(seq_len(nFac["a"]), seq_len(nFac["c"]), seq_len(nFac["e"]))
+	for(col in seq_along(blockMats)){
+		for(row in 1:nKeep){
+			address = paste0("top.", blockMats[col], stdSuffix, "[", keepIdx[row], ",", factorIndex[col], "]")
+			std_Estimates = xmu_paste_intervals(std_Estimates, row, col, address, twinInfo, digits = digits, commaSep = commaSep, style = uncertainty)
+		}
+	}
+	umx_print(std_Estimates, digits = digits, zero.print = ".", report = report, caption = "General Independent Pathway path loadings (double-entry _cont rows omitted)")
+
+	# 2. Make Table of Standard specific path coefficients ready to be stacked together
+	as_std = SD %*% as; # Standardized path coefficients (nVar specific factors matrices)
+	cs_std = SD %*% cs;
+	es_std = SD %*% es;
+	stdFit@submodels$top$as@values = as_std
+	stdFit@submodels$top$cs@values = cs_std
+	stdFit@submodels$top$es@values = es_std
+
+	std_Specifics = data.frame(row.names = paste0('Specific ', c('a', 'c', 'e')),
+		rbind(
+			diag(as_std)[keepIdx],
+			diag(cs_std)[keepIdx],
+			diag(es_std)[keepIdx]
+		)
+	)
+	names(std_Specifics) = keepDVs;
+	specMats = c("as", "cs", "es")
+	for(s in 1:3){
+		for(i in 1:nKeep){
+			address = paste0("top.", specMats[s], stdSuffix, "[", keepIdx[i], ",", keepIdx[i], "]")
+			std_Specifics = xmu_paste_intervals(std_Specifics, s, i, address, twinInfo, digits = digits, commaSep = commaSep, style = uncertainty)
+		}
+	}
+	umx_print(std_Specifics, digits = digits, zero.print = ".", report = report, caption = "Specific factor loadings (double-entry _cont rows omitted)")
+
+	deMeta = attr(model, "umxDE")
+	if (isTRUE(deMeta$fixedCensorThresholds) && length(deMeta$fixedCuts) > 0) {
+		parts = character(0)
+		for (nm in names(deMeta$fixedCuts)) {
+			contNm = deMeta$contByCens[[nm]]
+			if (is.null(contNm)) contNm = sub("_cens$", "_cont", nm)
+			parts = c(parts, paste0(nm, " @ ", deMeta$fixedCuts[[nm]], " (means equated to ", contNm, "; V free)"))
+		}
+		message("Double-entry thresholds fixed: ", paste(parts, collapse = "; "), ".")
+	}
+	# Means: omit _cens (equated to _cont); show pure continuous + _cont only
+	meanVals = NULL
+	meanCaption = NULL
+	if (!is.null(model$top$intercept)) {
+		meanVals = model$top$intercept$values
+		meanCaption = "Means (intercept; _cens columns omitted -- equated to _cont)"
+	} else if (!is.null(model$top$expMean)) {
+		meanVals = model$top$expMean$values
+		meanCaption = "Means (from model$top$expMean; _cens omitted -- equated to _cont)"
+	}
+	if (!is.null(meanVals)) {
+		cn = colnames(meanVals)
+		keepMean = !grepl("_cens", cn)
+		if (any(keepMean)) {
+			meanVals = meanVals[, keepMean, drop = FALSE]
+			row.names(meanVals) = "intercept"
+			umx_print(meanVals, digits = digits, caption = meanCaption, report = report, append = TRUE, sortableDF = TRUE)
+		}
+	}
+
+	if(showRg) {
+		# Pre & post multiply covariance matrix by inverse of standard deviations
+		NAmatrix = matrix(NA, nVar, nVar);
+		rA = tryCatch(solve(sqrt(nVarIden*A)) %*% A %*% solve(sqrt(nVarIden*A)), error=function(err) return(NAmatrix)); # genetic correlations
+		rC = tryCatch(solve(sqrt(nVarIden*C)) %*% C %*% solve(sqrt(nVarIden*C)), error=function(err) return(NAmatrix)); # shared environmental correlations
+		rE = tryCatch(solve(sqrt(nVarIden*E)) %*% E %*% solve(sqrt(nVarIden*E)), error=function(err) return(NAmatrix)); # Unique environmental correlations
+		genetic_correlations = data.frame(cbind(rA[keepIdx, keepIdx, drop = FALSE], rC[keepIdx, keepIdx, drop = FALSE], rE[keepIdx, keepIdx, drop = FALSE]), row.names = keepDVs);
+		# Make a table
+		names(genetic_correlations) = paste0(rep(c("rA", "rC", "rE"), each = nKeep), rep(1:nKeep));
+		umx_print(genetic_correlations, digits = digits, zero.print = ".", report = report, caption = "Genetic Correlations (double-entry _cont rows omitted)")
+	}
+	if(!is.na(file)){
+		umxPlotIP_DE(x = stdFit, file = file, digits = digits, std = FALSE)
+	}
+	if(returnStd) {
+		return(stdFit)
+	}
+}
+
+#' @export
+umxSummary.MxModelIP_DE <- umxSummaryIP_DE
+
 
 
 
