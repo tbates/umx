@@ -91,10 +91,15 @@ test_that("umxSummary Case 3: Standard ML routing works", {
   simData = data.frame(x = rnorm(100))
   simData$y = simData$x * 0.5 + rnorm(100, mean = 0, sd = 0.8) 
 
-  # Fit an ML Model (Non-WLS) with a poor fit
+  # Fit an ML Model (Non-WLS) with a poor fit.
+  # NOTE: b1 is fixed at 0.2 (true 0.5), NOT 0: b1 = 0 makes the model exactly
+  # equivalent to independence (TLI ~= 0 to 1e-11), so the engine's
+  # "fit worse than independence" warning becomes a last-bit coin flip.
+  # b1 = 0.2 keeps clear misfit (TLI ~= 0.68, RMSEA ~= 0.28) with a wide
+  # margin (indep - model ~= 16.8) on every engine/platform.
   mMl = mxModel("ML_Base", type="RAM",
     manifestVars = c("x", "y"),
-    mxPath(from = "x", to = "y", arrows = 1, free = FALSE, values = 0.0, labels = "b1"), # Fixed at 0 to force poor fit
+    mxPath(from = "x", to = "y", arrows = 1, free = FALSE, values = 0.2, labels = "b1"),
     mxPath(from = c("x", "y"), arrows = 2, free = TRUE, values = 1),
     mxPath(from = "one", to = c("x", "y"), free = TRUE),
     mxData(observed = simData, type = "raw")
@@ -103,23 +108,7 @@ test_that("umxSummary Case 3: Standard ML routing works", {
 
   # Run summary and check outputs
   res = runSummaryCollectOutputs(mMl)
-
-  # TEMP-CI-DEBUG (revert after reading logs): identify the CI-only warning
-  # NOTE: message() is invisible in CI logs; cat() to stdout is shown.
-  cat("CI_DEBUG_BEGIN engine=", as.character(packageVersion("OpenMx")),
-    " R=", R.version.string, " platform=", R.version$platform, "\n", sep = "")
-  dbgRefs = umx:::xmu_mxRefModels(mMl, run = TRUE, beginMessage = FALSE)
-  for (rn in c("Saturated", "Independence")) {
-    st = tryCatch(dbgRefs[[rn]]$output$status$code, error = function(e) "ERR")
-    m2ll = tryCatch(dbgRefs[[rn]]$output$Minus2LogLikelihood, error = function(e) "ERR")
-    cat("CI_DEBUG ref ", rn, " status=", st, " m2ll=", m2ll, "\n", sep = "")
-  }
-  cat("CI_DEBUG nWarnings=", length(res$warnings), "\n", sep = "")
-  for (w in res$warnings) {
-    cat("CI_DEBUG warning: ", w, "\n", sep = "")
-  }
-  cat("CI_DEBUG_END\n")
-
+  
   # Verify messages: Should NOT print WLS specific messages
   expect_false(any(grepl("Modern WLS model with Jacobian detected", res$messages)))
   expect_false(any(grepl("For WLS/DWLS models, conventional fit index cutoffs", res$messages)))
