@@ -103,7 +103,18 @@ test_that("umxSummary Case 3: Standard ML routing works", {
 
   # Run summary and check outputs
   res = runSummaryCollectOutputs(mMl)
-  
+
+  # TEMP-CI-DEBUG (revert after reading logs): identify the CI-only warning
+  message("CI-DEBUG engine=", as.character(packageVersion("OpenMx")), " R=", R.version.string)
+  dbgRefs = umx:::xmu_mxRefModels(mMl, run = TRUE, beginMessage = FALSE)
+  for (rn in c("Saturated", "Independence")) {
+    message("CI-DEBUG ref ", rn, " status=", dbgRefs[[rn]]$output$status$code)
+  }
+  message("CI-DEBUG nWarnings=", length(res$warnings))
+  for (w in res$warnings) {
+    message("CI-DEBUG warning: ", w)
+  }
+
   # Verify messages: Should NOT print WLS specific messages
   expect_false(any(grepl("Modern WLS model with Jacobian detected", res$messages)))
   expect_false(any(grepl("For WLS/DWLS models, conventional fit index cutoffs", res$messages)))
