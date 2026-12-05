@@ -638,6 +638,8 @@ umxReduce.MxModelACE <- umxReduceACE
 #' @param model a univariate [umxSexLim()] model to reduce
 #' @param report How to report the results. "html" = open in browser
 #' @param intervals Recompute CIs (if any included) on the best model (default = FALSE: rerun with `intervals = TRUE` for a production paper)
+#' @param testD Ignored: sex-limitation reduction has no dominance rung (kept for consistency with the `umxReduce()` generic).
+#' @param baseFileName Ignored: results print to the console, never to a file (kept for consistency with the `umxReduce()` generic).
 #' @param tryHard (default = "yes"). "auto" picks to suit the model.
 #' @param silent Don't print the nested models (default = FALSE)
 #' @param digits rounding in printout (default = 2)
@@ -659,7 +661,7 @@ umxReduce.MxModelACE <- umxReduceACE
 #' best = umxReduce(m1)
 #' umxSummary(best)
 #' }
-umxReduceSexLim <- function(model, report = c("markdown", "inline", "html", "report"), intervals = FALSE, tryHard = c("yes", "no", "ordinal", "search", "auto"), silent = FALSE, digits = 2, ...) {
+umxReduceSexLim <- function(model, report = c("markdown", "inline", "html", "report"), intervals = FALSE, testD = TRUE, baseFileName = "tmp", tryHard = c("yes", "no", "ordinal", "search", "auto"), silent = FALSE, digits = 2, ...) {
 	report  = match.arg(report)
 	tryHard = match.arg(tryHard)
 	nVar = nrow(model$top$am$values)

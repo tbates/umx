@@ -125,3 +125,12 @@ test_that("umxReduceSexLim returns Homogeneity input unchanged", {
 	expect_true(any(grepl("already", redMsg, fixed = TRUE)))
 	expect_identical(best$name, s1$name)
 })
+
+test_that("umxReduce SexLim method matches generic signature", {
+	formalsGeneric = names(formals(umxReduce))
+	formalsGeneric = formalsGeneric[formalsGeneric != "..."]
+	formalsMethod = names(formals(umxReduce.MxModelSexLim))
+	for (arg in formalsGeneric) {
+		expect_true(arg %in% formalsMethod)
+	}
+})

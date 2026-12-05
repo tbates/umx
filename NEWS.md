@@ -1,6 +1,8 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* FIXED: `umxReduce()` S3 generic/method consistency for SexLim models: the method now carries the generic `testD` and `baseFileName` parameters (both inapplicable to sex-limitation reduction, accepted and ignored).
+* DOC: win-builder hygiene: rewrapped over-long `maes1998` example lines, replaced raw Unicode delta glyphs with `\eqn{\Delta}` (LaTeX errors), and gated the slow full-`fig6` example behind `\dontrun{}` (the small live example still runs).
 * IMPROVED: `umxSummaryIP(std = FALSE)` warns that the summary is always standardized, instead of silently ignoring the request.
 * FIXED: `umxPlotIP()` returns the dot code when `format=` diverts rendering (was returning the plot-format setter value instead), matching the other twin plotters.
 * FIXED: `umxCP()` accepts a vector `boundDiag` again: the length check referenced an undefined variable instead of `diag(a_cp)`, so any vector bound errored with `object 'newLbound' not found`.

@@ -227,7 +227,7 @@ umx_scale_reliabilities <- function(action = c("show", "init", "add", "print"), 
 #'
 #' Every data row is kept. A chained pair of calls, `umxCompare(m1, m2)` then `umxCompare(m2, m3)`, has four rows: `m1`, `m2` against `m1`, `m2` again as the next baseline, and `m3` against `m2`. The second `m2` row is the baseline for the second call.
 #'
-#' `Δ AIC`, `Δ Fit`, `Δ df`, and `p` stay the values from the call that made the row. They are not recomputed against the first row of the stacked table. On an ML table, `Compare with Model` names that baseline. On a WLS table, `Compared_to` does. A baseline row leaves that cell blank.
+#' \eqn{\Delta} AIC, \eqn{\Delta} Fit, \eqn{\Delta} df, and `p` stay the values from the call that made the row. They are not recomputed against the first row of the stacked table. On an ML table, `Compare with Model` names that baseline. On a WLS table, `Compared_to` does. A baseline row leaves that cell blank.
 #'
 #' `"show"` does not clear the store. `"init"` does. Equality-constraint lines and MLR scaling factors are kept with the store and printed again at `"show"`. The AIC-weights print from `compareWeightedAIC = TRUE` is not part of the stacked table.
 #'

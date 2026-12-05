@@ -39,7 +39,7 @@ The first table fixes the column names and the engine (\code{"ML"}, \code{"MLR"}
 
 Every data row is kept. A chained pair of calls, \code{umxCompare(m1, m2)} then \code{umxCompare(m2, m3)}, has four rows: \code{m1}, \code{m2} against \code{m1}, \code{m2} again as the next baseline, and \code{m3} against \code{m2}. The second \code{m2} row is the baseline for the second call.
 
-\verb{Δ AIC}, \verb{Δ Fit}, \verb{Δ df}, and \code{p} stay the values from the call that made the row. They are not recomputed against the first row of the stacked table. On an ML table, \verb{Compare with Model} names that baseline. On a WLS table, \code{Compared_to} does. A baseline row leaves that cell blank.
+\eqn{\Delta} AIC, \eqn{\Delta} Fit, \eqn{\Delta} df, and \code{p} stay the values from the call that made the row. They are not recomputed against the first row of the stacked table. On an ML table, \verb{Compare with Model} names that baseline. On a WLS table, \code{Compared_to} does. A baseline row leaves that cell blank.
 
 \code{"show"} does not clear the store. \code{"init"} does. Equality-constraint lines and MLR scaling factors are kept with the store and printed again at \code{"show"}. The AIC-weights print from \code{compareWeightedAIC = TRUE} is not part of the stacked table.
 

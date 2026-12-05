@@ -73,7 +73,7 @@
 #'
 #' **Collating several calls**
 #'
-#' [umx_table_collate()] `"init"` starts a store. Each later `umxCompare()` appends its table, including a call with `silent = TRUE`. `"show"` prints the stacked rows. The first table fixes the column names and the engine (ML, MLR, or WLS). A later table that does not match is not stored, and this function stops. `Δ AIC` stays the value from the call that made the row.
+#' [umx_table_collate()] `"init"` starts a store. Each later `umxCompare()` appends its table, including a call with `silent = TRUE`. `"show"` prints the stacked rows. The first table fixes the column names and the engine (ML, MLR, or WLS). A later table that does not match is not stored, and this function stops. \eqn{\Delta} AIC stays the value from the call that made the row.
 #'
 #' @param base The base [OpenMx::mxModel()] for comparison
 #' @param comparison The model (or list of models) which will be compared for fit with the base model (can be empty)

@@ -8,6 +8,8 @@ umxReduceSexLim(
   model,
   report = c("markdown", "inline", "html", "report"),
   intervals = FALSE,
+  testD = TRUE,
+  baseFileName = "tmp",
   tryHard = c("yes", "no", "ordinal", "search", "auto"),
   silent = FALSE,
   digits = 2,
@@ -20,6 +22,10 @@ umxReduceSexLim(
 \item{report}{How to report the results. "html" = open in browser}
 
 \item{intervals}{Recompute CIs (if any included) on the best model (default = FALSE: rerun with \code{intervals = TRUE} for a production paper)}
+
+\item{testD}{Ignored: sex-limitation reduction has no dominance rung (kept for consistency with the \code{umxReduce()} generic).}
+
+\item{baseFileName}{Ignored: results print to the console, never to a file (kept for consistency with the \code{umxReduce()} generic).}
 
 \item{tryHard}{(default = "yes"). "auto" picks to suit the model.}
 
