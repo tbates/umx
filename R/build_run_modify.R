@@ -632,7 +632,7 @@ umxAlgebra <- function(name = NA, expression, dimnames = NA, ..., joinKey=as.cha
 #' **Note** this is not needed for umxRAM models or twin models - it is just a convenience to get base OpenMx models to run.
 #' @param model The [OpenMx::mxModel()] you wish to run.
 #' @param tryHard  How to tryHard. Default = "yes". Alternatives "no", "ordinal", "search", "auto" (picks to suit the model)
-#' @param calc_sat Whether to calculate the saturated and independence models (for raw [OpenMx::mxData()] [OpenMx::mxModel()]s). GLM models are skipped: OpenMx has no saturated or independence reference model for [mxFitFunctionGLM()].
+#' @param calc_sat Whether to calculate the saturated and independence models (for raw [OpenMx::mxData()] [OpenMx::mxModel()]s). GLM models are skipped: OpenMx has no saturated or independence reference model for [OpenMx::mxFitFunctionGLM()].
 #' @param setValues Whether to set the starting values of free parameters (default = FALSE)
 #' @param setLabels Whether to set the labels (default =  FALSE)
 #' @param optimizer optional to set the optimizer.

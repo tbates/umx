@@ -56,7 +56,8 @@ mzfData = subset(us_skinfold_data, zyg == 2)
 dzmData = subset(us_skinfold_data, zyg == 3)
 dzfData = subset(us_skinfold_data, zyg == 4)
 dzoData = subset(us_skinfold_data, zyg == 5)
-m1 = umxSexLim(selDVs = "bic", sep = "_T", mzmData = mzmData, dzmData = dzmData, mzfData = mzfData, dzfData = dzfData, dzoData = dzoData)
+m1 = umxSexLim(selDVs = "bic", sep = "_T", mzmData = mzmData, dzmData = dzmData,
+	mzfData = mzfData, dzfData = dzfData, dzoData = dzoData)
 best = umxReduce(m1)
 umxSummary(best)
 }
