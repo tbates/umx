@@ -1,6 +1,8 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* FIXED: `umxTwinMaker()` validates every entry of `paths=` (a `for (i in length(paths))` idiom meant only the last entry was checked, so junk elsewhere fell through to a confusing downstream error).
+* FIXED: `umxDoCp()`/`umxTwinMaker()` no longer emit spurious path-overwrite warnings: auto-generated labels on fixed-zero `A` cells are cleared before the fixed `S` twin links land, and links with real content still warn honestly. `umxDoCp()` now honors `autoRun`/`tryHard` (were silently dropped), and `umxTwinMaker()` gains `tryHard`.
 * FIXED: `umxLav2RAM()` frees auto-added variances (were fixed at 0, so models could not run) with sane starts, and warns that `group.equal` cross-group equality is not enforced yet (groups fit configural).
 * NEW: `umxRAM2Lav()` gains `result = "parTable"`, returning a lavaan-style parameter table (`id`, `lhs`, `op`, `rhs`, `group`, `free`, `ustart`, `exo`, `label`) for RAM models, including multigroup models with one row set per group (OpenMx#177).
 * FIXED: `umxRAM2Lav()` no longer drops labels and fixed values on latent regressions, covariances, variances, and means; no longer crashes on single-variable models or `NA` labels.

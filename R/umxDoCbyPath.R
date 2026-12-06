@@ -84,11 +84,29 @@ umxDoCp <- function(var1Indicators, var2Indicators, mzData= NULL, dzData= NULL, 
 		umxPath("l2", to = "l1", free=FALSE, labels = "b2a", values= 0)
 	)
 
-	model = umxTwinMaker(name=name, paths= paths, mzData= mzData, dzData= dzData, 
-		sep =sep, t1_t2links = list('a'=c(1, .5), 'c'=c(1, 1), 'e'=c(0, 0), 'as'=c(1, .5), 'cs'=c(1, 1), 'es'=c(0, 0))
+	model = umxTwinMaker(name=name, paths= paths, mzData= mzData, dzData= dzData,
+		sep =sep, t1_t2links = list('a'=c(1, .5), 'c'=c(1, 1), 'e'=c(0, 0), 'as'=c(1, .5), 'cs'=c(1, 1), 'es'=c(0, 0)),
+		autoRun = autoRun, tryHard = tryHard
 	)
 	
 	return(model)
+}
+
+# NA-out labels on fixed-zero A cells where S links are about to go.
+# Auto-generated labels on empty cells trip CRAN's path-exists check and
+# warn spuriously; cells with real content (free or nonzero) are left
+# alone so genuine conflicts still warn honestly.
+xmu_clear_empty_A_labels <- function(model, T1, T2) {
+	for (k in seq_along(T1)) {
+		for (pair in list(c(T1[k], T2[k]), c(T2[k], T1[k]))) {
+			rr = pair[1]
+			cc = pair[2]
+			if (!isTRUE(model$A$free[rr, cc]) && isTRUE(model$A$values[rr, cc] == 0)) {
+				model$A$labels[rr, cc] = as.character(NA)
+			}
+		}
+	}
+	model
 }
 
 #' Make a twin model from a model describing just one person
@@ -119,6 +137,7 @@ umxDoCp <- function(var1Indicators, var2Indicators, mzData= NULL, dzData= NULL, 
 #' @param dzData Data for DZ twins.
 #' @param sep The separator used to create twin 1 and 2 names (Default "_T")
 #' @param autoRun Whether to run the supermodel before returning it.
+#' @param tryHard Default "no" (valid = "yes", "ordinal", "search", "auto"). Passed to the supermodel run.
 #' @return - [umxSuperModel()]
 #' @export
 #' @family Twin Modeling Functions
@@ -177,7 +196,7 @@ umxDoCp <- function(var1Indicators, var2Indicators, mzData= NULL, dzData= NULL, 
 #' 
 #' }
 #'
-umxTwinMaker <- function(name = "m1", paths, t1_t2links = list('a'=c(1, .5), 'c'=c(1, 1), 'e'=c(0, 0)), mzData = NULL, dzData= NULL, sep = "_T", autoRun = getOption("umx_auto_run")){
+umxTwinMaker <- function(name = "m1", paths, t1_t2links = list('a'=c(1, .5), 'c'=c(1, 1), 'e'=c(0, 0)), mzData = NULL, dzData= NULL, sep = "_T", autoRun = getOption("umx_auto_run"), tryHard = c("no", "yes", "ordinal", "search", "auto")){
 	# TODO
 	# Ensure labels that might need equating of freeing across MZ/DZ or T1 T2
 	# Check no manifests match the t1_t2links?
@@ -185,8 +204,10 @@ umxTwinMaker <- function(name = "m1", paths, t1_t2links = list('a'=c(1, .5), 'c'
 	# Ensure sep is not ""
 	umx_check(sep != "", "stop", "umxTwinData needs a separator like '_T' in the variable names.\nUse umx_make_twin_data_nice() to do this.")
 
+	tryHard = match.arg(tryHard)
+
 	# Check all paths are paths
-	for (i in length(paths)) {
+	for (i in seq_along(paths)) {
 		if(!inherits(paths[[i]], "MxPath")){
 			stop("all elements of paths must be a umxPath. Item ", i, "seems to be class ", omxQuotes(class(paths[[i]]) ) )
 		}
@@ -233,11 +254,13 @@ umxTwinMaker <- function(name = "m1", paths, t1_t2links = list('a'=c(1, .5), 'c'
 			# i = allPathsOfComponent[1]
 			T1 = paste0(varComponent, i, sep, "1")
 			T2 = paste0(varComponent, i, sep, "2")
+			MZ = xmu_clear_empty_A_labels(MZ, T1, T2)
+			DZ = xmu_clear_empty_A_labels(DZ, T1, T2)
 			MZ = mxModel(MZ, umxPath(T1, with = T2, free=FALSE, values = MZvalue, labels=paste0(T1, "_MZr_", T2)))
 			DZ = mxModel(DZ, umxPath(T1, with = T2, free=FALSE, values = DZvalue, labels=paste0(T1, "_DZr_", T2)))
 		}
 	}
-	model = umxSuperModel(name, MZ, DZ, autoRun = autoRun)
+	model = umxSuperModel(name, MZ, DZ, autoRun = autoRun, tryHard = tryHard)
 	
 	# TODO: equate means: "wt_T1_with_wt_T1" "wt_T2_with_wt_T2"
 	# 4. Equate means in auto-added means model

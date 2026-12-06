@@ -11,7 +11,8 @@ umxTwinMaker(
   mzData = NULL,
   dzData = NULL,
   sep = "_T",
-  autoRun = getOption("umx_auto_run")
+  autoRun = getOption("umx_auto_run"),
+  tryHard = c("no", "yes", "ordinal", "search", "auto")
 )
 }
 \arguments{
@@ -28,6 +29,7 @@ umxTwinMaker(
 \item{sep}{The separator used to create twin 1 and 2 names (Default "_T")}
 
 \item{autoRun}{Whether to run the supermodel before returning it.}
+\item{tryHard}{Default "no" (valid = "yes", "ordinal", "search", "auto"). Passed to the supermodel run.}
 }
 \value{
 \itemize{
