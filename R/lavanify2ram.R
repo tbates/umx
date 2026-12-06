@@ -9,9 +9,10 @@ xmu_lav_add_regression <- function(spec, Amat, op, m1, m2) {
 	}
 	if (Amat$free[m2, m1]) {
 		label = Amat$labels[m2, m1]
-		is_default = (label == paste0(m1, "_to_", m2))
-		is_autogen = grepl("^p[0-9]+_$", label) || grepl("^_p[0-9]+_$", label)
-		if (!is_default && !is_autogen) {
+		hasLabel = !is.na(label)
+		is_default = hasLabel && (label == paste0(m1, "_to_", m2))
+		is_autogen = hasLabel && (grepl("^p[0-9]+_$", label) || grepl("^_p[0-9]+_$", label))
+		if (hasLabel && !is_default && !is_autogen) {
 			spec = c(spec, paste(p2, op, label, "*", p1))
 		} else {
 			spec = c(spec, paste(p2, op, p1))
@@ -22,29 +23,230 @@ xmu_lav_add_regression <- function(spec, Amat, op, m1, m2) {
 	spec  
 }
 
-#' Convert a RAM model to a lavaan string
+# Collect one row per modeled A/S/M path from a single RAM model.
+# Algebras and constraints have no rows.
+xmu_ram_path_rows <- function(model, group) {
+	ex = model$expectation
+	Fmat = model[[ex$F]]
+	Amat = model[[ex$A]]
+	Smat = model[[ex$S]]
+	Mmat = NULL
+	if (!is.na(ex$M)) {
+		Mmat = model[[ex$M]]
+	}
+	fdn = dimnames(Fmat)
+	manifests = fdn[[1]]
+	latents = setdiff(fdn[[2]], fdn[[1]])
+	pars = fdn[[2]]
+	lhs = character(0)
+	op = character(0)
+	rhs = character(0)
+	freeFlag = logical(0)
+	ustart = numeric(0)
+	plab = character(0)
+	rawlab = character(0)
+	addRow = function(l, o, r, f, u, lab, raw) {
+		lhs <<- c(lhs, l)
+		op <<- c(op, o)
+		rhs <<- c(rhs, r)
+		freeFlag <<- c(freeFlag, f)
+		ustart <<- c(ustart, u)
+		plab <<- c(plab, lab)
+		rawlab <<- c(rawlab, raw)
+	}
+	isExplicitLabel = function(lab, defaultLab) {
+		if (is.na(lab)) {
+			return(FALSE)
+		}
+		if (grepl("^_?p[0-9]+_$", lab)) {
+			return(FALSE)
+		}
+		if (!is.na(defaultLab) && lab == defaultLab) {
+			return(FALSE)
+		}
+		return(TRUE)
+	}
+	labelOrEmpty = function(lab, defaultLab) {
+		if (isExplicitLabel(lab, defaultLab)) {
+			return(lab)
+		}
+		return("")
+	}
+	# Loadings: latent IV -> manifest DV (lavaan form is factor =~ indicator)
+	for (dv in manifests) {
+		for (iv in latents) {
+			if (!Amat$free[dv, iv] && Amat$values[dv, iv] == 0) next
+			addRow(iv, "=~", dv, Amat$free[dv, iv], Amat$values[dv, iv],
+				labelOrEmpty(Amat$labels[dv, iv], paste0(iv, "_to_", dv)), Amat$labels[dv, iv])
+		}
+	}
+	# Regressions: every other modeled A path
+	for (dv in pars) {
+		for (iv in pars) {
+			if (dv == iv) next
+			if (iv %in% latents && dv %in% manifests) next # loadings done above
+			if (!Amat$free[dv, iv] && Amat$values[dv, iv] == 0) next
+			addRow(dv, "~", iv, Amat$free[dv, iv], Amat$values[dv, iv],
+				labelOrEmpty(Amat$labels[dv, iv], paste0(iv, "_to_", dv)), Amat$labels[dv, iv])
+		}
+	}
+	# Intercepts
+	if (!is.null(Mmat)) {
+		mcols = colnames(Mmat)
+		mcols = mcols[!is.na(mcols)]
+		for (m1 in mcols) {
+			if (!Mmat$free[1, m1] && Mmat$values[1, m1] == 0) next
+			addRow(m1, "~1", "", Mmat$free[1, m1], Mmat$values[1, m1],
+				labelOrEmpty(Mmat$labels[1, m1], NA), Mmat$labels[1, m1])
+		}
+	}
+	# Covariances, then variances
+	if (length(pars) >= 2) {
+		for (m1x in 2:length(pars)) {
+			for (m2x in 1:(m1x-1)) {
+				m1 = pars[m1x]
+				m2 = pars[m2x]
+				if (!Smat$free[m2, m1] && Smat$values[m2, m1] == 0) next
+				addRow(m2, "~~", m1, Smat$free[m2, m1], Smat$values[m2, m1],
+					labelOrEmpty(Smat$labels[m2, m1], paste0(sort(c(m1, m2)), collapse = "_with_")), Smat$labels[m2, m1])
+			}
+		}
+	}
+	for (v1 in pars) {
+		if (!Smat$free[v1, v1] && Smat$values[v1, v1] == 0) next
+		addRow(v1, "~~", v1, Smat$free[v1, v1], Smat$values[v1, v1],
+			labelOrEmpty(Smat$labels[v1, v1], paste0(sort(c(v1, v1)), collapse = "_with_")), Smat$labels[v1, v1])
+	}
+	return(list(lhs = lhs, op = op, rhs = rhs, freeFlag = freeFlag,
+		ustart = ustart, plab = plab, rawlab = rawlab, group = rep(group, length(lhs))))
+}
+
+# Assemble row lists from one group (single model) or several (multigroup)
+# into a parameter table. Free ids share one namespace: the same explicit
+# label gets the same id even across groups, mirroring lavaan.
+xmu_assemble_par_table <- function(rowList) {
+	lhs = character(0)
+	op = character(0)
+	rhs = character(0)
+	freeFlag = logical(0)
+	ustart = numeric(0)
+	plab = character(0)
+	rawlab = character(0)
+	grp = integer(0)
+	for (r in rowList) {
+		lhs = c(lhs, r$lhs)
+		op = c(op, r$op)
+		rhs = c(rhs, r$rhs)
+		freeFlag = c(freeFlag, r$freeFlag)
+		ustart = c(ustart, r$ustart)
+		plab = c(plab, r$plab)
+		rawlab = c(rawlab, r$rawlab)
+		grp = c(grp, r$group)
+	}
+	n = length(lhs)
+	freeId = integer(n)
+	nextId = 1L
+	idByLabel = list()
+	for (i in seq_len(n)) {
+		if (!freeFlag[i]) {
+			freeId[i] = 0L
+		} else if (!is.na(rawlab[i]) && rawlab[i] != "") {
+			# OpenMx truth: identical labels are one parameter, even across
+			# groups (defaults/autogen included); only NA/"" stay distinct.
+			if (is.null(idByLabel[[rawlab[i]]])) {
+				idByLabel[[rawlab[i]]] = nextId
+				nextId = nextId + 1L
+			}
+			freeId[i] = idByLabel[[rawlab[i]]]
+		} else {
+			freeId[i] = nextId
+			nextId = nextId + 1L
+		}
+	}
+	data.frame(id = seq_len(n), lhs = lhs, op = op, rhs = rhs, group = grp,
+		free = freeId, ustart = ustart, exo = rep(0L, n), label = plab,
+		stringsAsFactors = FALSE)
+}
+
+# Parameter table for one RAM model.
+xmu_ram_par_table <- function(model) {
+	xmu_assemble_par_table(list(xmu_ram_path_rows(model, 1L)))
+}
+
+# Parameter table for a multigroup RAM model (one row set per group).
+xmu_mg_par_table <- function(model) {
+	groupNames = model$fitfunction$groups
+	if (length(groupNames) < 1) {
+		stop("Polite note: multigroup model has no groups to export.")
+	}
+	rowList = list()
+	for (g in seq_along(groupNames)) {
+		sub = model[[groupNames[g]]]
+		if (is.null(sub)) {
+			stop("Polite note: group '", groupNames[g], "' has no submodel in this multigroup model.")
+		}
+		if (is.null(sub$expectation) || !is(sub$expectation, "MxExpectationRAM")) {
+			stop("Polite note: group '", groupNames[g], "' is not a RAM model; multigroup export needs RAM in every group.")
+		}
+		rowList[[length(rowList) + 1]] = xmu_ram_path_rows(sub, g)
+	}
+	xmu_assemble_par_table(rowList)
+}
+
+#' Convert a RAM model to lavaan syntax or a parameter table
 #'
 #' @description
-#' Takes an OpenMx RAM model and creates the corresponding lavaan syntax string.
-#' 
-#' This function is at the alpha quality stage, and **should be expected to have bugs**.
-#' Also likely to change functionality and even parameters as new features are supported (e.g. groups)
-#' and lavaan-style strings exported. Several features are not yet supported. Let me know if you would like them.
+#' Takes an OpenMx RAM model and returns either the corresponding lavaan
+#' syntax string (`result = "lavaan"`) or a lavaan-style parameter table
+#' (`result = "parTable"`), per OpenMx issue #177
+#' (<https://github.com/OpenMx/OpenMx/issues/177>).
 #'
-#' @param model an OpenMx RAM model
-#' @return A lavaan syntax string, e.g. "A~~B"
+#' Limits in this version: lavaan-string output is single-group only;
+#' thresholds, ordinal variables, and definition variables are not
+#' exported; algebras and constraints appear in lavaan-string output but
+#' have no rows in parTable output. Fixed-zero covariances are omitted
+#' throughout; note lavaan freely estimates exogenous covariances by
+#' default where umx fixes them at zero, so re-fits from exported
+#' output can differ there.
+#'
+#' @param model an OpenMx RAM model, or, for `result = "parTable"`, a multigroup model (`MxFitFunctionMultigroup` over RAM submodels, e.g. from `umxSuperModel()` or `umxTwinMaker()`)
+#' @param result What to return: "lavaan" (default) for a lavaan syntax
+#'   string, or "parTable" for a parameter data.frame with columns
+#'   `id`, `lhs`, `op`, `rhs`, `group`, `free`, `ustart`, `exo`, `label`.
+#'   `free` holds sequential parameter ids (0 = fixed, shared id per
+#'   shared label); `ustart` holds model start values (lavaan leaves these
+#'   `NA` where unspecified, but umx models always have starts); `exo` is
+#'   0 (RAM models have no fixed-xogenous concept, matching
+#'   `lavaan::lavaanify()` output).
+#' @return A lavaan syntax string (e.g. "A~~B"), or, for
+#'   `result = "parTable"`, a data.frame with one row per modeled path.
 #' @export
 #' @family Miscellaneous Utility Functions
-#' @seealso - [umxLav2RAM()], [umxRAM()]
+#' @seealso - [umxLav2RAM()], [umxRAM()], [lavaan::lavaanify()]
 #' @examples
+#' m = umxLav2RAM("y ~ x", autoRun = FALSE, printTab = FALSE, lavaanMode = "lavaan")
+#' umxRAM2Lav(m, result = "parTable")
+#' m2 = mxRename(m, "m2")
+#' mg = mxModel("mg", m, m2, mxFitFunctionMultigroup(c(m$name, m2$name)))
+#' umxRAM2Lav(mg, result = "parTable")
 #' \dontrun{
 #' umxRAM2Lav(umxLav2RAM("x ~ y", autoRun = FALSE, printTab = FALSE, lavaanMode = "lavaan"))
 #' }
-umxRAM2Lav <- function(model) {
+umxRAM2Lav <- function(model, result = c("lavaan", "parTable")) {
+	result = match.arg(result)
+	if (!is.null(model$fitfunction) && is(model$fitfunction, "MxFitFunctionMultigroup")) {
+		if (result == "parTable") {
+			return(xmu_mg_par_table(model))
+		}
+		stop("Polite note: multigroup models need result = 'parTable' in this version (lavaan strings support single-group RAM only).")
+	}
 	# umx_is_RAM()
 	ex = model$expectation
 	if (!is(ex, "MxExpectationRAM")) {
 		stop("Model was not a RAM model (expectation not type 'MxExpectationRAM'). Instead it was a: ", omxQuotes(class(ex)))
+	}
+	if (result == "parTable") {
+		return(xmu_ram_par_table(model))
 	}
 	Fmat = model[[ex$F]]
 	Amat = model[[ex$A]]
@@ -90,22 +292,52 @@ umxRAM2Lav <- function(model) {
 	for (m1 in latents) {
 		for (m2 in latents) {
 			if (m1 == m2) next
-				if (!Amat$free[m2,m1]) next
-					spec = c(spec, paste(m2, "~", m1))
+			spec = xmu_lav_add_regression(spec, Amat, "~", m1, m2)
 		}
 	}
 	if (!is.null(Mmat)) {
-	for (m1 in manifests) {
-		if (!Mmat$free[1,m1]) next
-			spec = c(spec, paste(m1,"~",1))
+		meanCols = colnames(Mmat)
+		meanCols = meanCols[!is.na(meanCols)]
+		for (m1 in meanCols) {
+			if (!Mmat$free[1, m1] && Mmat$values[1, m1] == 0) next
+			lab = Mmat$labels[1, m1]
+			emitLab = ""
+			if (!is.na(lab) && !grepl("^_?p[0-9]+_$", lab)) {
+				emitLab = lab
+			}
+			if (Mmat$free[1, m1]) {
+				if (emitLab != "") {
+					spec = c(spec, paste(m1, "~", paste0(emitLab, "*1")))
+				} else {
+					spec = c(spec, paste(m1, "~", 1))
+				}
+			} else {
+				spec = c(spec, paste(m1, "~", paste0(Mmat$values[1, m1], "*1")))
+			}
 		}
 	}
-	for (m1x in 2:length(pars)) {
-		for (m2x in 1:(m1x-1)) {
-			m1 = pars[m1x]
-			m2 = pars[m2x]
-			if (!Smat$free[m2,m1]) next
-				spec = c(spec, paste(m2, "~~", m1))
+	if (length(pars) >= 2) {
+		for (m1x in 2:length(pars)) {
+			for (m2x in 1:(m1x-1)) {
+				m1 = pars[m1x]
+				m2 = pars[m2x]
+				if (!Smat$free[m2, m1] && Smat$values[m2, m1] == 0) next
+				lab = Smat$labels[m2, m1]
+				emitLab = ""
+				defaultLab = paste0(sort(c(m1, m2)), collapse = "_with_")
+				if (!is.na(lab) && !grepl("^_?p[0-9]+_$", lab) && lab != defaultLab) {
+					emitLab = lab
+				}
+				if (Smat$free[m2, m1]) {
+					if (emitLab != "") {
+						spec = c(spec, paste(m2, "~~", paste0(emitLab, "*", m1)))
+					} else {
+						spec = c(spec, paste(m2, "~~", m1))
+					}
+				} else {
+					spec = c(spec, paste(m2, "~~", paste0(Smat$values[m2, m1], "*", m1)))
+				}
+			}
 		}
 	}
 	for (a1 in names(model$algebras)) {
@@ -114,7 +346,24 @@ umxRAM2Lav <- function(model) {
 	for (c1 in names(model$constraints)) {
 		spec = c(spec, deparse(model[[c1]]$formula))
 	}
-	spec = c(spec, sapply(pars[diag(Smat$free)], function(p1) paste(p1, "~~", p1)))
+	for (v1 in pars) {
+		if (!Smat$free[v1, v1] && Smat$values[v1, v1] == 0) next
+		lab = Smat$labels[v1, v1]
+		emitLab = ""
+		defaultLab = paste0(sort(c(v1, v1)), collapse = "_with_")
+		if (!is.na(lab) && !grepl("^_?p[0-9]+_$", lab) && lab != defaultLab) {
+			emitLab = lab
+		}
+		if (Smat$free[v1, v1]) {
+			if (emitLab != "") {
+				spec = c(spec, paste(v1, "~~", paste0(emitLab, "*", v1)))
+			} else {
+				spec = c(spec, paste(v1, "~~", v1))
+			}
+		} else {
+			spec = c(spec, paste(v1, "~~", paste0(Smat$values[v1, v1], "*", v1)))
+		}
+	}
 	paste0(spec, collapse = "\n")
 }
 
@@ -182,11 +431,11 @@ umxRAM2Lav <- function(model) {
 #' 1. "covariances"
 #' 
 #' @param model A lavaan syntax string, e.g. "A~~B"
-#' @param data Data to add to model (defaults to auto, which is just sketch mode)
+#' @param data Data to add to model (defaults to auto, which is just sketch mode). NOTE: single-group models get no automatic means; with raw data, include intercepts (e.g. `y ~ 1`) or fitting will fail for lack of a means model.
 #' @param lavaanMode Auto-magical path settings for cfa/sem (default) or no-defaults ("lavaan")
 #' @param std.lv = FALSE Whether to set var of latents to 1 (default FALSE). nb. Toggles fix first.
 #' @param group = Column to use for multi-group (default = NULL)
-#' @param group.equal = what to equate across groups. Default (NULL) means no equates. See details for what we might implement in future.
+#' @param group.equal = what to equate across groups. Default (NULL) means no equates. NOTE: cross-group equality is not enforced yet (warns); groups fit configural.
 #' @param std Whether to print estimates. Defaults to FALSE ("raw"), TRUE = "std", for no parameter table use NULL.
 #' @param comparison Compare the new model to the old (if updating an existing model: default = TRUE)
 #' @param type One of "Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS"
@@ -318,6 +567,9 @@ umxLav2RAM <- function(model = NA, data = "auto", group = NULL, group.equal= NUL
 		groupLevels = NA # ??
 	}else{
 		if(!is.null(group)){
+			if (is.character(data)) {
+				stop("Polite note: 'group' needs a data.frame to split: pass data = yourDataFrame (with a grouping column) or omit 'group'.")
+			}
 			groupLevels = as.character(unique(data[,group]))
 			ngroups = length(groupLevels)
 		} else {
@@ -376,6 +628,10 @@ umxLav2RAM <- function(model = NA, data = "auto", group = NULL, group.equal= NUL
 	# Filter out user == 2 rows (auto-generated equality constraints from lavaanify)
 	algebraRows = tab[tab$group == 0 & tab$user != 2, ]
 	nAlg = nrow(algebraRows)
+	droppedEq = tab[tab$group == 0 & tab$user == 2, ]
+	if (nrow(droppedEq) > 0) {
+		warning("Polite note: umxLav2RAM does not enforce cross-group equality constraints (group.equal) yet; groups are currently fit configural (nothing equated across groups).")
+	}
 
 	# Already have
 	# groupLevels = as.character(unique(data[,group]))
@@ -429,6 +685,16 @@ umxLav2RAM <- function(model = NA, data = "auto", group = NULL, group.equal= NUL
 			groupSuffix = ""
 		}
 		m1 = umxRAM(modelName, plist, data = theseData, autoRun = FALSE, type = type, allContinuousMethod = allContinuousMethod, suffix = groupSuffix)
+		# Free variances left at placeholder zero starts (sketch builds with no
+		# data for setValues) get a sane default of 1; data-driven starts and
+		# fixed cells are left alone.
+		vd = diag(m1$S$values)
+		vf = diag(m1$S$free)
+		for (k in seq_along(vd)) {
+			if (isTRUE(vf[k]) && isTRUE(vd[k] == 0)) {
+				m1$S$values[k, k] = 1
+			}
+		}
 		modelList = append(modelList, m1)
 	}
 
@@ -498,7 +764,7 @@ xmu_lavaan_process_group <- function(tab, groupNum){
 		lhs   = thisRow$lhs
 		op    = thisRow$op
 		rhs   = thisRow$rhs
-		free  = thisRow$free > 0 # in lavaan, free is a list of numbers: same for equated; 0 for free, distinct for unique
+		free  = thisRow$free > 0 # lavaan free holds parameter ids: 0 = fixed, same id = equated
 		value = thisRow$ustart # often NA
 		label = thisRow$label  # likely ""
 		if(label == '') {
@@ -519,7 +785,15 @@ xmu_lavaan_process_group <- function(tab, groupNum){
 				new = umxPath(lhs, to = rhs, free = free, values = value, labels = label)
 			} else if(op == "~~"){
 				# Variance/covariance: "~~", 2-headed arrow
-				new = umxPath(lhs, with = rhs, free = free, values = value, labels = label)
+				# Auto-added variances arrive as free=0/ustart=0 placeholders;
+				# lavaan frees them at fit, so free them here with auto starts.
+				rowFree = free
+				rowValue = value
+				if (!is.na(thisRow$user) && thisRow$user == 0 && lhs == rhs) {
+					rowFree = TRUE
+					rowValue = NA
+				}
+				new = umxPath(lhs, with = rhs, free = rowFree, values = rowValue, labels = label)
 			}else if(op==":="){
 				# OpenMx Algebra (lavaan calls this "defined as", op ":="
 				new = mxAlgebraFromString(name=lhs, algString = rhs)

@@ -27,11 +27,11 @@ umxLav2RAM(
 \arguments{
 \item{model}{A lavaan syntax string, e.g. "A~~B"}
 
-\item{data}{Data to add to model (defaults to auto, which is just sketch mode)}
+\item{data}{Data to add to model (defaults to auto, which is just sketch mode). NOTE: single-group models get no automatic means; with raw data, include intercepts (e.g. \code{y ~ 1}) or fitting will fail for lack of a means model.}
 
 \item{group}{= Column to use for multi-group (default = NULL)}
 
-\item{group.equal}{= what to equate across groups. Default (NULL) means no equates. See details for what we might implement in future.}
+\item{group.equal}{= what to equate across groups. Default (NULL) means no equates. NOTE: cross-group equality is not enforced yet (warns); groups fit configural.}
 
 \item{name}{Model name (can also add name in # commented first line)}
 

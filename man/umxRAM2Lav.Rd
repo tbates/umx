@@ -2,31 +2,53 @@
 % Please edit documentation in R/lavanify2ram.R
 \name{umxRAM2Lav}
 \alias{umxRAM2Lav}
-\title{Convert a RAM model to a lavaan string}
+\title{Convert a RAM model to lavaan syntax or a parameter table}
 \usage{
-umxRAM2Lav(model)
+umxRAM2Lav(model, result = c("lavaan", "parTable"))
 }
 \arguments{
-\item{model}{an OpenMx RAM model}
+\item{model}{an OpenMx RAM model, or, for \code{result = "parTable"}, a multigroup model (\code{MxFitFunctionMultigroup} over RAM submodels, e.g. from \code{umxSuperModel()} or \code{umxTwinMaker()})}
+
+\item{result}{What to return: "lavaan" (default) for a lavaan syntax
+string, or "parTable" for a parameter data.frame with columns
+\code{id}, \code{lhs}, \code{op}, \code{rhs}, \code{group}, \code{free}, \code{ustart}, \code{exo}, \code{label}.
+\code{free} holds sequential parameter ids (0 = fixed, shared id per
+shared label); \code{ustart} holds model start values (lavaan leaves these
+\code{NA} where unspecified, but umx models always have starts); \code{exo} is
+0 (RAM models have no fixed-xogenous concept, matching
+\code{lavaan::lavaanify()} output).}
 }
 \value{
-A lavaan syntax string, e.g. "A~~B"
+A lavaan syntax string (e.g. "A~~B"), or, for
+\code{result = "parTable"}, a data.frame with one row per modeled path.
 }
 \description{
-Takes an OpenMx RAM model and creates the corresponding lavaan syntax string.
+Takes an OpenMx RAM model and returns either the corresponding lavaan
+syntax string (\code{result = "lavaan"}) or a lavaan-style parameter table
+(\code{result = "parTable"}), per OpenMx issue #177
+(\url{https://github.com/OpenMx/OpenMx/issues/177}).
 
-This function is at the alpha quality stage, and \strong{should be expected to have bugs}.
-Also likely to change functionality and even parameters as new features are supported (e.g. groups)
-and lavaan-style strings exported. Several features are not yet supported. Let me know if you would like them.
+Limits in this version: lavaan-string output is single-group only;
+thresholds, ordinal variables, and definition variables are not
+exported; algebras and constraints appear in lavaan-string output but
+have no rows in parTable output. Fixed-zero covariances are omitted
+throughout; note lavaan freely estimates exogenous covariances by
+default where umx fixes them at zero, so re-fits from exported
+output can differ there.
 }
 \examples{
+m = umxLav2RAM("y ~ x", autoRun = FALSE, printTab = FALSE, lavaanMode = "lavaan")
+umxRAM2Lav(m, result = "parTable")
+m2 = mxRename(m, "m2")
+mg = mxModel("mg", m, m2, mxFitFunctionMultigroup(c(m$name, m2$name)))
+umxRAM2Lav(mg, result = "parTable")
 \dontrun{
 umxRAM2Lav(umxLav2RAM("x ~ y", autoRun = FALSE, printTab = FALSE, lavaanMode = "lavaan"))
 }
 }
 \seealso{
 \itemize{
-\item \code{\link[=umxLav2RAM]{umxLav2RAM()}}, \code{\link[=umxRAM]{umxRAM()}}
+\item \code{\link[=umxLav2RAM]{umxLav2RAM()}}, \code{\link[=umxRAM]{umxRAM()}}, \code{\link[lavaan:lavaanify]{lavaan::lavaanify()}}
 }
 
 Other Miscellaneous Utility Functions:

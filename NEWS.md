@@ -1,6 +1,9 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* FIXED: `umxLav2RAM()` frees auto-added variances (were fixed at 0, so models could not run) with sane starts, and warns that `group.equal` cross-group equality is not enforced yet (groups fit configural).
+* NEW: `umxRAM2Lav()` gains `result = "parTable"`, returning a lavaan-style parameter table (`id`, `lhs`, `op`, `rhs`, `group`, `free`, `ustart`, `exo`, `label`) for RAM models, including multigroup models with one row set per group (OpenMx#177).
+* FIXED: `umxRAM2Lav()` no longer drops labels and fixed values on latent regressions, covariances, variances, and means; no longer crashes on single-variable models or `NA` labels.
 * FIXED: `umxReduce()` S3 generic/method consistency for SexLim models: the method now carries the generic `testD` and `baseFileName` parameters (both inapplicable to sex-limitation reduction, accepted and ignored).
 * DOC: win-builder hygiene: rewrapped over-long `maes1998` example lines, replaced raw Unicode delta glyphs with `\eqn{\Delta}` (LaTeX errors), and gated the slow full-`fig6` example behind `\dontrun{}` (the small live example still runs).
 * IMPROVED: `umxSummaryIP(std = FALSE)` warns that the summary is always standardized, instead of silently ignoring the request.
