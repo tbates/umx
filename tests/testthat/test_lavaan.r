@@ -167,7 +167,7 @@ test_that("umxRAM2Lav rejects non-RAM models", {
 test_that("umxRAM2Lav result='parTable' matches lavaan parTable shape", {
 	oldSilent = umx_set_silent(TRUE)
 	on.exit(umx_set_silent(oldSilent), add = TRUE)
-	m1 = umxLav2RAM("L =~ X1 + X2; y ~ b*x; w ~~ z; y ~ 1", autoRun = FALSE, printTab = FALSE, lavaanMode = "lavaan")
+	m1 = umxLav2RAM("L =~ X1 + X2; y ~ b*x; X1 ~~ X2; y ~ 1", autoRun = FALSE, printTab = FALSE, lavaanMode = "lavaan")
 	tab = umxRAM2Lav(m1, result = "parTable")
 	# Columns exactly per OpenMx#177 (minus user/block, as prescribed there)
 	expect_equal(colnames(tab), c("id", "lhs", "op", "rhs", "group", "free", "ustart", "exo", "label"))
@@ -183,7 +183,7 @@ test_that("umxRAM2Lav result='parTable' matches lavaan parTable shape", {
 	# against user-specified lavaan rows; ~~ rows compare against the full
 	# table (variances live both sides: free in ours, placeholders in
 	# lavaan's). Fixed auto intercepts exist only on the lavaan side.
-	pt = lavaan::lavaanify("L =~ X1 + X2; y ~ b*x; w ~~ z; y ~ 1")
+	pt = lavaan::lavaanify("L =~ X1 + X2; y ~ b*x; X1 ~~ X2; y ~ 1")
 	ptUser = pt[pt$user == 1, ]
 	mkKey = function(d) { sort(paste(d$lhs, d$op, d$rhs)) }
 	expect_equal(mkKey(tab[tab$op != "~~", ]), mkKey(ptUser[ptUser$op != "~~", ]))
