@@ -17,7 +17,8 @@ umxDoC(
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL,
   data = NULL,
-  zyg = "zygosity"
+  zyg = "zygosity",
+  boundDiag = 0
 )
 }
 \arguments{
@@ -46,6 +47,15 @@ umxDoC(
 \item{data}{= NULL If building the MZ and DZ datasets internally from a complete data set.}
 
 \item{zyg}{= "zygosity" (for the data= method of using this function)}
+
+\item{boundDiag}{Numeric lbound for the as, cs, and es specifics variances (default 0). Set NULL for the previous unbounded behavior (Heywood cases allowed.)}
+}
+\details{
+The fitted model (defaults, \code{causal = TRUE}): two latent traits with free loadings (\code{FacLoad}) onto
+their indicators; common A and C enter as free diagonal paths with common E fixed at 1; the \code{a2b}/\code{b2a} causal
+paths start fixed at 0 (free them with \code{\link{umxModify}}); indicator specifics (\code{as}, \code{cs}, \code{es}) are free variance
+components with \code{boundDiag} lower bounds; means are free, equated across twins. With
+\code{causal = FALSE} the common part keeps Cholesky (lower-triangular) form with free cross-trait paths.
 }
 \value{
 \itemize{

@@ -264,6 +264,12 @@ umxDiscTwin <- function(x, y, data, mzZygs = c("MZFF", "MZMM"), dzZygs = c("DZFF
 #' @param optimizer Optionally set the optimizer (default NULL does nothing).
 #' @param data = NULL If building the MZ and DZ datasets internally from a complete data set.
 #' @param zyg = "zygosity" (for the data= method of using this function)
+#' @param boundDiag Numeric lbound for the as, cs, and es specifics variances (default 0). Set NULL for the previous unbounded behavior (Heywood cases allowed).
+#' @details The fitted model (defaults, `causal = TRUE`): two latent traits with free loadings (`FacLoad`) onto
+#' their indicators; common A and C enter as free diagonal paths with common E fixed at 1; the `a2b`/`b2a` causal
+#' paths start fixed at 0 (free them with [umxModify()]); indicator specifics (`as`, `cs`, `es`) are free variance
+#' components with `boundDiag` lower bounds; means are free, equated across twins. With `causal = FALSE` the common
+#' part keeps Cholesky (lower-triangular) form with free cross-trait paths.
 #' @return - [OpenMx::mxModel()] of subclass MxModelDoC
 #' @export
 #' @family Twin Modeling Functions
@@ -314,11 +320,12 @@ umxDiscTwin <- function(x, y, data, mzZygs = c("MZFF", "MZMM"), dzZygs = c("DZFF
 #' 	  mzData= c("MZFF", "MZMM"), dzData= c("DZFF", "DZMM"), data = docData
 #' )
 #' }
-umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, dzData= NULL, sep = "_T", causal= TRUE, autoRun = getOption("umx_auto_run"), intervals = FALSE, tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL, data = NULL, zyg = "zygosity") {
+umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, dzData= NULL, sep = "_T", causal= TRUE, autoRun = getOption("umx_auto_run"), intervals = FALSE, tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL, data = NULL, zyg = "zygosity", boundDiag = 0) {
 	# TODO: umxDoC add some name checking to avoid variables like "a1"
 	if(name == "DoC"){name = ifelse(causal, "DoC no causal", "Chol")}
 	tryHard = match.arg(tryHard)
 	umx_check(is.logical(causal), "stop", "causal must be TRUE or FALSE")
+	umx_check(is.null(boundDiag) || (is.numeric(boundDiag) && length(boundDiag) == 1), "stop", "boundDiag must be a single number or NULL")
 		
 	if (!is.null(data)) {
 	  if ("tbl" %in% class(data)) {
@@ -436,11 +443,28 @@ umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, d
 	# Factor loading matrix of Intercept and Slope on observed phenotypes
 	# SDt = mxAlgebra(name= "SDt", solve(sqrt(Diag1 *Rt))) # Standardized deviations (inverse)
 	model = omxAssignFirstParameters(model)
+	if(!is.null(boundDiag)){
+		newLbound = model$top$as$lbound
+		diag(newLbound) = boundDiag
+		model$top$as$lbound = newLbound
+		model$top$cs$lbound = newLbound
+		model$top$es$lbound = newLbound
+	}
 	model = as(model, "MxModelDoC") # set class so that S3s dispatch e.g. plot()
 	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard, std = TRUE, summary = FALSE)
 	if (!umx_set_silent(silent = TRUE) && umx_has_been_run(model)) {
 		xmu_show_fit_or_comparison(model, comparison = NULL, digits = 3)
 		message("Showing fit only - call umxSummary() or plot() on the fitted model for full details.")
+	}
+	if(!is.null(boundDiag) && umx_has_been_run(model) && !umx_set_silent(silent = TRUE)){
+		atBound = character()
+		for (mat in c("as", "cs", "es")) {
+			hit = diag(model$top[[mat]]$values) <= boundDiag + 1e-6
+			atBound = c(atBound, diag(model$top[[mat]]$labels)[hit])
+		}
+		if(length(atBound) > 0){
+			message("umxDoC note: specifics at the lbound (Heywood tendency): ", paste(atBound, collapse = ", "))
+		}
 	}
 	return(model)
 }

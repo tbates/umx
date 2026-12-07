@@ -91,3 +91,51 @@ test_that("umxSummaryDoC shows stored intervals", {
 	}), type = "output")
 	expect_true(any(grepl(want, c(wout, wmsgs), fixed = TRUE)))
 })
+
+test_that("umxDoC bounds specifics at zero by default", {
+	data(docData)
+	mzData = subset(docData, zygosity %in% c("MZFF", "MZMM"))
+	dzData = subset(docData, zygosity %in% c("DZFF", "DZMM"))
+	m1 = umxDoC(var1Indicators = paste0("varA", 1:3), var2Indicators = paste0("varB", 1:3),
+		mzData = mzData, dzData = dzData, causal = TRUE, autoRun = FALSE)
+	for (m in list(m1$top$as, m1$top$cs, m1$top$es)) {
+		expect_equal(diag(m$lbound), rep(0, 6))
+	}
+})
+
+test_that("umxDoC boundDiag NULL restores unbounded specifics", {
+	data(docData)
+	mzData = subset(docData, zygosity %in% c("MZFF", "MZMM"))
+	dzData = subset(docData, zygosity %in% c("DZFF", "DZMM"))
+	m1 = umxDoC(var1Indicators = paste0("varA", 1:3), var2Indicators = paste0("varB", 1:3),
+		mzData = mzData, dzData = dzData, causal = TRUE, autoRun = FALSE, boundDiag = NULL)
+	for (m in list(m1$top$as, m1$top$cs)) {
+		expect_true(all(is.na(diag(m$lbound))))
+	}
+	expect_equal(diag(m1$top$es$lbound), rep(1e-5, 6))
+})
+
+test_that("umxDoC default fit is admissible and matches the bounded optimum", {
+	oldSilent = umx_set_silent(TRUE)
+	on.exit(umx_set_silent(oldSilent), add = TRUE)
+	data(docData)
+	docData = umx_scale_wide_twin_data(varsToScale = c(paste0("varA", 1:3), paste0("varB", 1:3)), data = docData, sep = "_T")
+	mzData = subset(docData, zygosity %in% c("MZFF", "MZMM"))
+	dzData = subset(docData, zygosity %in% c("DZFF", "DZMM"))
+	m1 = umxDoC(var1Indicators = paste0("varA", 1:3), var2Indicators = paste0("varB", 1:3),
+		mzData = mzData, dzData = dzData, causal = TRUE, autoRun = TRUE, tryHard = "no", optimizer = "SLSQP")
+	specMin = min(diag(m1$top$as$values), diag(m1$top$cs$values), diag(m1$top$es$values))
+	expect_gte(specMin, -1e-6)
+	expect_equal(m1$output$Minus2LogLikelihood, 37542.38, tolerance = 0.5)
+})
+
+test_that("umxDoC notes specifics at the bound", {
+	oldSilent = umx_set_silent(FALSE)
+	on.exit(umx_set_silent(oldSilent), add = TRUE)
+	data(docData)
+	docData = umx_scale_wide_twin_data(varsToScale = c(paste0("varA", 1:3), paste0("varB", 1:3)), data = docData, sep = "_T")
+	mzData = subset(docData, zygosity %in% c("MZFF", "MZMM"))
+	dzData = subset(docData, zygosity %in% c("DZFF", "DZMM"))
+	expect_message(umxDoC(var1Indicators = paste0("varA", 1:3), var2Indicators = paste0("varB", 1:3),
+		mzData = mzData, dzData = dzData, causal = TRUE, autoRun = TRUE, tryHard = "no", optimizer = "SLSQP"), "Heywood")
+})
