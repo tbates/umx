@@ -28,6 +28,7 @@ Assets are expected to be named
 (e.g. \code{OpenMx_2.50_abc1234_Linux_x86_64_R4.6.tgz}).
 The resolver prefers an exact \code{R<major>.<minor>} match and an exact arch
 match on macOS (arm64 vs x86_64); it does not fall back across arch or R.
+The newest build is identified via the release BUILD_INFO file, not filename order.
 Legacy assets without an \code{R} token are still considered but ranked lower.
 Returns \code{NULL} when no matching asset is found or the API is unreachable.
 }

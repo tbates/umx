@@ -1166,6 +1166,7 @@ umxVersion <- function (model = NULL, min = NULL, verbose = TRUE, return = c("um
 	if (verbose) {
 		msg = paste0("umx version: ", umx_vers)
 		message(msg)
+		message("umx path: ", find.package("umx"))
 	}
 	if(!is.null(min)){
 		if (is.numeric(min) && length(min) == 1L) {
@@ -1194,6 +1195,7 @@ umxVersion <- function (model = NULL, min = NULL, verbose = TRUE, return = c("um
 		} else {
 			message("Update OpenMx: install.OpenMx(\"GenomicMx\") or install.OpenMx(\"CRAN\")")
 		}
+		message("OpenMx path: ", find.package("OpenMx"))
 	}
 
 	if(return == "umx"){
@@ -2675,6 +2677,7 @@ xmu_genomicmx_release_page_url <- function() {
 #' (e.g. \code{OpenMx_2.50_abc1234_Linux_x86_64_R4.6.tgz}).
 #' The resolver prefers an exact \code{R<major>.<minor>} match and an exact arch
 #' match on macOS (arm64 vs x86_64); it does not fall back across arch or R.
+#' The newest build is identified via the release's BUILD_INFO file, not filename order.
 #' Legacy assets without an \code{R} token are still considered but ranked lower.
 #' Returns \code{NULL} when no matching asset is found or the API is unreachable.
 #' @param tag Release tag to query (default \code{"genomicmx"}).
@@ -2763,11 +2766,60 @@ xmu_genomicmx_binary_url <- function(tag = "genomicmx", verbose = getOption("umx
 			return(NULL)
 		}
 	}
-	# Prefer newest Version/SHA lexicographically (filenames sort by Version_SHA)
 	subUrls = urls[candidate]
-	subNames = names[candidate]
-	ord = order(subNames, decreasing = TRUE)
-	subUrls[ord[1]]
+	# The current build is named by BUILD_INFO (overwritten every publish).
+	# Never order by SHA: git SHAs are random hex, so lexicographic order
+	# can select a stale binary.
+	osToken = "Linux"
+	if (isWin) {
+		osToken = "Windows"
+	} else if (isMac) {
+		osToken = "macOS"
+	}
+	archToken = "x86_64"
+	if (isMac && grepl("aarch64|arm64", arch, ignore.case = TRUE)) {
+		archToken = "arm64"
+	}
+	buildInfoUrl = paste0("https://github.com/tbates/umx/releases/download/", tag, "/BUILD_INFO_", osToken, "_", archToken, "_R", rVer, ".txt")
+	buildInfoTxt = tryCatch({
+		bcon = url(buildInfoUrl, open = "rb")
+		on.exit(close(bcon), add = TRUE)
+		readChar(bcon, nchars = 1e6, useBytes = TRUE)
+	}, error = function(e) NULL)
+	pick = xmu_select_genomicmx_asset(subUrls, buildInfoTxt)
+	if (is.null(pick) && isTRUE(verbose)) {
+		message("xmu_genomicmx_binary_url: BUILD_INFO for ", osToken, "_", archToken, "_R", rVer, " missing or names no listed asset")
+	}
+	pick
+}
+
+#' Select the current GenomicMx binary asset using BUILD_INFO.
+#'
+#' Pure string selection (no network): parses the \code{File:} line from a
+#' \code{BUILD_INFO_<os>_<arch>_R<rver>.txt} release asset (overwritten on
+#' every publish, so it always names the current build) and returns the
+#' candidate URL with that exact basename. Lexicographic SHA ordering is
+#' NOT used: git SHAs are random hex, so it can select a stale binary.
+#'
+#' @param urls Character vector of candidate download URLs.
+#' @param buildInfoTxt Character scalar: the BUILD_INFO file contents.
+#' @return Character scalar URL, or \code{NULL} on no exact match.
+#' @keywords internal
+xmu_select_genomicmx_asset <- function(urls, buildInfoTxt) {
+	if (!length(urls) || is.null(buildInfoTxt) || !nzchar(buildInfoTxt)) {
+		return(NULL)
+	}
+	lines = strsplit(buildInfoTxt, "\n", fixed = TRUE)[[1]]
+	fline = lines[grepl("^File:", lines)]
+	if (!length(fline)) {
+		return(NULL)
+	}
+	want = trimws(sub("^File:", "", fline[1]))
+	hit = basename(urls) == want
+	if (!any(hit)) {
+		return(NULL)
+	}
+	urls[hit][1]
 }
 
 #' Detect whether loaded OpenMx is a GenomicMx-capable build

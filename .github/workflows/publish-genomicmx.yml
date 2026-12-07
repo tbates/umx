@@ -291,3 +291,42 @@ jobs:
           overwrite_files: true
           generate_release_notes: false
           files: dist/*
+
+      - name: Prune binaries older than newest two per platform/R
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The tag accumulates one binary set per publish (the SHA in each
+          # filename defeats overwrite). Keep the newest two per OS/arch/R key
+          # (current + one rollback); binaries are rebuildable from git, so
+          # deeper history is dead weight. BUILD_INFO files are overwritten in
+          # place and never pruned; old-R keys keep their own newest two.
+          KEEP=2
+          TAG=genomicmx
+          gh release view "$TAG" --repo tbates/umx --json assets > /tmp/rel.json
+          jq -r --argjson keep "$KEEP" '
+          [.assets[]
+           | select(.name | test("^OpenMx_"))
+           | select(.name | test("\\.sha256$") | not)
+           | select(.name | test("\\.(tgz|zip|tar\\.gz)$"))
+           | select(.name | test("^OpenMx_[^_]+_[^_]+_.+_R[0-9]+\\.[0-9]+\\.(tgz|zip|tar\\.gz)$"))
+           | {name: .name,
+              key: (.name | capture("^OpenMx_[^_]+_[^_]+_(?<osarch>.+)_R(?<rver>[0-9]+\\.[0-9]+)\\.(tgz|zip|tar\\.gz)$") | "\(.osarch)_R\(.rver)"),
+              date: (.updatedAt // .updated_at // .createdAt // .created_at)}]
+          | group_by(.key)
+          | map(sort_by(.date) | reverse | .[$keep:] | .[].name)
+          | .[]
+          ' /tmp/rel.json > /tmp/prune.txt
+          if [ ! -s /tmp/prune.txt ]; then
+            echo "Prune: nothing older than newest $KEEP per key; done."
+            exit 0
+          fi
+          echo "Prune: deleting:"
+          cat /tmp/prune.txt
+          while IFS= read -r asset; do
+            [ -n "$asset" ] || continue
+            gh release delete-asset "$TAG" "$asset" --repo tbates/umx --yes
+            gh release delete-asset "$TAG" "${asset}.sha256" --repo tbates/umx --yes 2>/dev/null || true
+          done < /tmp/prune.txt
