@@ -2571,6 +2571,11 @@ install.OpenMx <- function(loc = c("GenomicMx", "open GenomicMx release page", "
 			browseURL(xmu_genomicmx_release_page_url())
 			return(invisible(NULL))
 		}
+		releaseSha = xmu_genomicmx_build_info_field(xmu_fetch_genomicmx_build_info(), "SHA7")
+		if (xmu_genomicmx_up_to_date(xmu_installed_openmx_sha(), releaseSha)) {
+			message("GenomicMx OpenMx ", releaseSha, " is already up to date; nothing to do.")
+			return(invisible(NULL))
+		}
 		message("Installing GenomicMx OpenMx binary from:\n  ", binUrl)
 		installOk = tryCatch({
 			if (missing(lib)) {
@@ -2770,6 +2775,28 @@ xmu_genomicmx_binary_url <- function(tag = "genomicmx", verbose = getOption("umx
 	# The current build is named by BUILD_INFO (overwritten every publish).
 	# Never order by SHA: git SHAs are random hex, so lexicographic order
 	# can select a stale binary.
+	buildInfoTxt = xmu_fetch_genomicmx_build_info(tag, verbose = verbose)
+	pick = xmu_select_genomicmx_asset(subUrls, buildInfoTxt)
+	if (is.null(pick) && isTRUE(verbose)) {
+		message("xmu_genomicmx_binary_url: BUILD_INFO names no listed asset")
+	}
+	pick
+}
+
+#' Fetch the GenomicMx BUILD_INFO file for this session.
+#'
+#' Downloads the \\code{BUILD_INFO_<os>_<arch>_R<rver>.txt} asset matching
+#' this session from the GenomicMx release tag. One connection per call, so
+#' no shared-connection hazards.
+#'
+#' @param tag Release tag to query (default \\code{"genomicmx"}).
+#' @param verbose Logical; if \\code{TRUE}, message the URL on fetch failure.
+#' @return Character scalar file contents, or \\code{NULL} when unreachable.
+#' @keywords internal
+#' @noRd
+xmu_fetch_genomicmx_build_info <- function(tag = "genomicmx", verbose = getOption("umx.verbose", FALSE)) {
+	isMac = grepl("darwin", R.version$os, ignore.case = TRUE)
+	isWin = identical(.Platform$OS.type, "windows")
 	osToken = "Linux"
 	if (isWin) {
 		osToken = "Windows"
@@ -2777,20 +2804,82 @@ xmu_genomicmx_binary_url <- function(tag = "genomicmx", verbose = getOption("umx
 		osToken = "macOS"
 	}
 	archToken = "x86_64"
-	if (isMac && grepl("aarch64|arm64", arch, ignore.case = TRUE)) {
+	if (isMac && grepl("aarch64|arm64", R.version$arch, ignore.case = TRUE)) {
 		archToken = "arm64"
 	}
+	rVer = paste(R.version$major, strsplit(R.version$minor, ".", fixed = TRUE)[[1]][1], sep = ".")
 	buildInfoUrl = paste0("https://github.com/tbates/umx/releases/download/", tag, "/BUILD_INFO_", osToken, "_", archToken, "_R", rVer, ".txt")
-	buildInfoTxt = tryCatch({
+	txt = tryCatch({
 		bcon = url(buildInfoUrl, open = "rb")
 		on.exit(close(bcon), add = TRUE)
 		readChar(bcon, nchars = 1e6, useBytes = TRUE)
 	}, error = function(e) NULL)
-	pick = xmu_select_genomicmx_asset(subUrls, buildInfoTxt)
-	if (is.null(pick) && isTRUE(verbose)) {
-		message("xmu_genomicmx_binary_url: BUILD_INFO for ", osToken, "_", archToken, "_R", rVer, " missing or names no listed asset")
+	if ((is.null(txt) || !nzchar(txt)) && isTRUE(verbose)) {
+		message("xmu_fetch_genomicmx_build_info: unreachable ", buildInfoUrl)
 	}
-	pick
+	txt
+}
+
+#' Read one field from BUILD_INFO text.
+#'
+#' Pure string lookup (no network): first \\code{Field:} line wins.
+#'
+#' @param buildInfoTxt Character scalar file contents, or \\code{NULL}.
+#' @param field Character scalar field name, e.g. \\code{"File"} or \\code{"SHA7"}.
+#' @return Character scalar value, or \\code{NULL} when absent.
+#' @keywords internal
+#' @noRd
+xmu_genomicmx_build_info_field <- function(buildInfoTxt, field) {
+	if (is.null(buildInfoTxt) || !nzchar(buildInfoTxt)) {
+		return(NULL)
+	}
+	lines = strsplit(buildInfoTxt, "\n", fixed = TRUE)[[1]]
+	hit = lines[grepl(paste0("^", field, ":"), lines)]
+	if (!length(hit)) {
+		return(NULL)
+	}
+	trimws(sub(paste0("^", field, ":"), "", hit[1]))
+}
+
+#' Read the installed OpenMx build SHA.
+#'
+#' Reads the internal \\code{gitVersion} stamped at build time. Raw string
+#' (may be a describe string, short SHA, \"unknown\", or empty); callers
+#' decide what counts as a match.
+#'
+#' @return Character scalar SHA, or \\code{NULL} when OpenMx is not installed.
+#' @keywords internal
+#' @noRd
+xmu_installed_openmx_sha <- function() {
+	ns = tryCatch(asNamespace("OpenMx"), error = function(e) NULL)
+	if (is.null(ns) || !exists("gitVersion", envir = ns, inherits = FALSE)) {
+		return(NULL)
+	}
+	get("gitVersion", envir = ns, inherits = FALSE)
+}
+
+#' Decide whether the installed binary matches the release.
+#'
+#' Pure comparison (no network): TRUE only when the release SHA appears in
+#' the installed stamp. Missing, empty, unknown, and dirty stamps never
+#' match, so those installs always refresh.
+#'
+#' @param installedSha Character scalar installed stamp, or \\code{NULL}.
+#' @param releaseSha Character scalar release SHA7, or \\code{NULL}.
+#' @return Logical scalar.
+#' @keywords internal
+#' @noRd
+xmu_genomicmx_up_to_date <- function(installedSha, releaseSha) {
+	if (is.null(releaseSha) || length(releaseSha) != 1L || is.na(releaseSha) || !nzchar(releaseSha)) {
+		return(FALSE)
+	}
+	if (is.null(installedSha) || length(installedSha) != 1L || is.na(installedSha) || !nzchar(installedSha)) {
+		return(FALSE)
+	}
+	if (grepl("dirty", installedSha, fixed = TRUE)) {
+		return(FALSE)
+	}
+	grepl(releaseSha, installedSha, fixed = TRUE)
 }
 
 #' Select the current GenomicMx binary asset using BUILD_INFO.
@@ -2806,15 +2895,13 @@ xmu_genomicmx_binary_url <- function(tag = "genomicmx", verbose = getOption("umx
 #' @return Character scalar URL, or \code{NULL} on no exact match.
 #' @keywords internal
 xmu_select_genomicmx_asset <- function(urls, buildInfoTxt) {
-	if (!length(urls) || is.null(buildInfoTxt) || !nzchar(buildInfoTxt)) {
+	if (!length(urls)) {
 		return(NULL)
 	}
-	lines = strsplit(buildInfoTxt, "\n", fixed = TRUE)[[1]]
-	fline = lines[grepl("^File:", lines)]
-	if (!length(fline)) {
+	want = xmu_genomicmx_build_info_field(buildInfoTxt, "File")
+	if (is.null(want)) {
 		return(NULL)
 	}
-	want = trimws(sub("^File:", "", fline[1]))
 	hit = basename(urls) == want
 	if (!any(hit)) {
 		return(NULL)

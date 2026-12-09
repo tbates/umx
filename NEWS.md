@@ -1,6 +1,7 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* NEW: `install.OpenMx()` reports up to date and skips the download when the installed GenomicMx binary already matches the release build (SHA check; dirty dev builds always refresh).
 * NEW: `umxVersion()` prints the loaded umx and OpenMx library paths (with the git-SHA stamp, this fully identifies the engine build).
 * FIXED: `install.OpenMx()` GenomicMx binary selection follows the release BUILD_INFO file instead of lexicographic SHA order (SHAs are random hex: the old code installed the August binary over the December one).
 * NEW: `umxDoC()` gains `boundDiag = 0` (default): the as/cs/es specifics variances are lower-bounded, so fits stay admissible instead of exploiting Heywood cases (was unbounded: -0.068 on docData, 9.68 LL units off the RAM twin). Set NULL for the old behavior. A note names specifics at the bound, and the Rd now documents the fitted structure.

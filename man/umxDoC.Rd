@@ -48,14 +48,7 @@ umxDoC(
 
 \item{zyg}{= "zygosity" (for the data= method of using this function)}
 
-\item{boundDiag}{Numeric lbound for the as, cs, and es specifics variances (default 0). Set NULL for the previous unbounded behavior (Heywood cases allowed.)}
-}
-\details{
-The fitted model (defaults, \code{causal = TRUE}): two latent traits with free loadings (\code{FacLoad}) onto
-their indicators; common A and C enter as free diagonal paths with common E fixed at 1; the \code{a2b}/\code{b2a} causal
-paths start fixed at 0 (free them with \code{\link{umxModify}}); indicator specifics (\code{as}, \code{cs}, \code{es}) are free variance
-components with \code{boundDiag} lower bounds; means are free, equated across twins. With
-\code{causal = FALSE} the common part keeps Cholesky (lower-triangular) form with free cross-trait paths.
+\item{boundDiag}{Numeric lbound for the as, cs, and es specifics variances (default 0). Set NULL for the previous unbounded behavior (Heywood cases allowed).}
 }
 \value{
 \itemize{
@@ -78,6 +71,13 @@ each with three indicators). Note: For pedagogical reasons, only the model for 1
 
 \if{html}{\figure{DoC.png}{options: style="width: 50\%;" alt="Figure: Direction of Causation"}}
 \if{latex}{\figure{DoC.png}{options: width=7cm}}
+}
+\details{
+The fitted model (defaults, \code{causal = TRUE}): two latent traits with free loadings (\code{FacLoad}) onto
+their indicators; common A and C enter as free diagonal paths with common E fixed at 1; the \code{a2b}/\code{b2a} causal
+paths start fixed at 0 (free them with \code{\link[=umxModify]{umxModify()}}); indicator specifics (\code{as}, \code{cs}, \code{es}) are free variance
+components with \code{boundDiag} lower bounds; means are free, equated across twins. With \code{causal = FALSE} the common
+part keeps Cholesky (lower-triangular) form with free cross-trait paths.
 }
 \examples{
 \dontrun{
