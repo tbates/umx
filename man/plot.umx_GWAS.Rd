@@ -4,33 +4,69 @@
 \alias{plot.umx_GWAS}
 \title{Plot GWAS Results}
 \usage{
-\method{plot}{umx_GWAS}(x, type = c("manhattan", "qq"), ...)
+\method{plot}{umx_GWAS}(
+  x,
+  type = c("manhattan", "qq"),
+  chromosomes = NULL,
+  highlight_snps = NULL,
+  label_top_n = 0,
+  downsample = TRUE,
+  downsample_n = 2e+05,
+  title = NULL,
+  ...
+)
 }
 \arguments{
-\item{x}{A \code{umx_GWAS} object (returned by \code{\link{umxGSEM_GWAS}}).}
+\item{x}{A \code{umx_GWAS} data frame (returned by \code{\link[=umxGSEM_GWAS]{umxGSEM_GWAS()}}) containing columns \code{CHR}, \code{BP}, \code{P}, and \code{SNP}.}
 
-\item{type}{Type of plot: "manhattan" (default) or "qq".}
+\item{type}{Character string: \code{"manhattan"} (default) or \code{"qq"}.}
 
-\item{...}{Additional arguments passed to ggwas \code{manhattan_plot} or \code{qq_plot}
-(optional package; install from GitHub \code{bczech/ggwas} if needed).}
+\item{chromosomes}{Optional vector of chromosome identifiers to restrict a Manhattan plot (default \code{NULL}, all chromosomes).}
+
+\item{highlight_snps}{Optional character vector of \code{SNP} IDs to overplot in firebrick on a Manhattan plot (default \code{NULL}).}
+
+\item{label_top_n}{Non-negative integer giving the number of lowest-\code{P} SNPs to label with \code{geom_text} on a Manhattan plot (default \code{0}).}
+
+\item{downsample}{Logical; if \code{TRUE} (default), retain all SNPs with \eqn{P < 5 \times 10^{-8}} and randomly sample remaining SNPs down to \code{downsample_n}.}
+
+\item{downsample_n}{Positive integer cap on non-significant SNPs plotted when \code{downsample = TRUE} (default \code{2e5}).}
+
+\item{title}{Optional character string for the plot title (default \code{NULL}, no title).}
+
+\item{...}{Additional arguments (currently unused; included for S3 \code{plot} generic compatibility).}
 }
 \value{
-A \code{ggplot} object.
+A \code{ggplot} object (not printed automatically).
 }
 \description{
-Generates a Manhattan or Q-Q plot for GWAS results. Requires the \code{ggwas} package.
+Generates a Manhattan or Q-Q plot for GWAS results using \code{ggplot2}.
 }
 \details{
-See ?manhattan_plot for more parameters. Key ones include chromosomes to restrict chromosomes, highlight_snps to highlight a SNP,
-label_top_n, downsample (TRUE), and downsample_n (2e+05), title = NULL
+For \code{type = "manhattan"}, SNPs are positioned by cumulative base-pair coordinate across chromosomes
+with alternating steelblue (\verb{#30638E}) and grey (\verb{#A3A3A3}) chromosome colors, a dashed red
+genome-wide significance line at \eqn{P = 5 \times 10^{-8}}, and a dotted grey suggestive line
+at \eqn{P = 1 \times 10^{-5}}.
+
+When \code{downsample = TRUE}, all genome-wide significant SNPs (\eqn{P < 5 \times 10^{-8}}) are
+retained and the remaining SNPs are randomly sampled down to \code{downsample_n} points. Call
+\code{set.seed()} before plotting if you need exact reproducibility of downsampled background points.
+For \code{type = "qq"}, expected quantiles (\code{-log10(qunif(ppoints(n)))}) and the 95\% pointwise
+Beta confidence band are computed on all valid SNPs first before thinning non-significant
+points so tail quantiles remain unbiased.
 }
 \examples{
-\dontrun{
-# Requires optional GitHub package ggwas (not on CRAN):
-#   remotes::install_github("bczech/ggwas")
-# data(example_gwas, package = "ggwas")
-# plot.umx_GWAS(example_gwas, type = "manhattan")
-}
+set.seed(1)
+gwasDemo = data.frame(
+  SNP = paste0("rs", seq_len(600)),
+  CHR = rep(1:3, each = 200),
+  BP  = rep(seq_len(200) * 1000L, times = 3),
+  P   = stats::runif(600),
+  stringsAsFactors = FALSE
+)
+gwasDemo$P[c(50, 250, 450)] = c(1e-10, 2e-9, 1e-8)
+class(gwasDemo) = c("umx_GWAS", "data.frame")
+pMan = plot(gwasDemo, type = "manhattan", label_top_n = 3, title = "Synthetic GWAS")
+pQQ  = plot(gwasDemo, type = "qq", title = "Synthetic GWAS Q-Q")
 }
 \seealso{
 Other Reporting Functions:
@@ -51,6 +87,7 @@ Other GSEM:
 \code{\link{Psych_LDSC}},
 \code{\link[=umxGSEM]{umxGSEM()}},
 \code{\link[=umxGSEM_GWAS]{umxGSEM_GWAS()}},
+\code{\link[=umxGSEM_dl_ld]{umxGSEM_dl_ld()}},
 \code{\link[=umxGSEM_dl_tutorial_files]{umxGSEM_dl_tutorial_files()}},
 \code{\link[=umxGSEM_label_ldsc]{umxGSEM_label_ldsc()}},
 \code{\link[=umxGSEM_ldsc]{umxGSEM_ldsc()}},

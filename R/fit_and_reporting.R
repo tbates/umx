@@ -6002,39 +6002,263 @@ umx_r_test <- function(data = NULL, vars = vars, alternative = c("two.sided", "g
 #' Plot GWAS Results
 #'
 #' @description
-#' Generates a Manhattan or Q-Q plot for GWAS results. Requires the `ggwas` package.
+#' Generates a Manhattan or Q-Q plot for GWAS results using `ggplot2`.
 #' @details
-#' See ?manhattan_plot for more parameters. Key ones include chromosomes to restrict chromosomes, highlight_snps to highlight a SNP,
-#' label_top_n, downsample (TRUE), and downsample_n (2e+05), title = NULL
-#' @param x A `umx_GWAS` object (returned by \code{\link{umxGSEM_GWAS}}).
-#' @param type Type of plot: "manhattan" (default) or "qq".
-#' @param ... Additional arguments passed to ggwas \code{manhattan_plot} or \code{qq_plot}
-#'   (optional package; install from GitHub \code{bczech/ggwas} if needed).
-#' @return A `ggplot` object.
+#' For `type = "manhattan"`, SNPs are positioned by cumulative base-pair coordinate across chromosomes
+#' with alternating steelblue (`#30638E`) and grey (`#A3A3A3`) chromosome colors, a dashed red
+#' genome-wide significance line at \eqn{P = 5 \times 10^{-8}}, and a dotted grey suggestive line
+#' at \eqn{P = 1 \times 10^{-5}}.
+#'
+#' When `downsample = TRUE`, all genome-wide significant SNPs (\eqn{P < 5 \times 10^{-8}}) are
+#' retained and the remaining SNPs are randomly sampled down to `downsample_n` points. Call
+#' `set.seed()` before plotting if you need exact reproducibility of downsampled background points.
+#' For `type = "qq"`, expected quantiles (`-log10(qunif(ppoints(n)))`) and the 95% pointwise
+#' Beta confidence band are computed on all valid SNPs first before thinning non-significant
+#' points so tail quantiles remain unbiased.
+#' @param x A `umx_GWAS` data frame (returned by [umxGSEM_GWAS()]) containing columns `CHR`, `BP`, `P`, and `SNP`.
+#' @param type Character string: `"manhattan"` (default) or `"qq"`.
+#' @param chromosomes Optional vector of chromosome identifiers to restrict a Manhattan plot (default `NULL`, all chromosomes).
+#' @param highlight_snps Optional character vector of `SNP` IDs to overplot in firebrick on a Manhattan plot (default `NULL`).
+#' @param label_top_n Non-negative integer giving the number of lowest-`P` SNPs to label with `geom_text` on a Manhattan plot (default `0`).
+#' @param downsample Logical; if `TRUE` (default), retain all SNPs with \eqn{P < 5 \times 10^{-8}} and randomly sample remaining SNPs down to `downsample_n`.
+#' @param downsample_n Positive integer cap on non-significant SNPs plotted when `downsample = TRUE` (default `2e5`).
+#' @param title Optional character string for the plot title (default `NULL`, no title).
+#' @param ... Additional arguments (currently unused; included for S3 `plot` generic compatibility).
+#' @return A `ggplot` object (not printed automatically).
 #' @export
 #' @family Reporting Functions
 #' @family GSEM
 #' @examples
-#' \dontrun{
-#' # Requires optional GitHub package ggwas (not on CRAN):
-#' #   remotes::install_github("bczech/ggwas")
-#' # data(example_gwas, package = "ggwas")
-#' # plot.umx_GWAS(example_gwas, type = "manhattan")
-#' }
-plot.umx_GWAS <- function(x, type = c("manhattan", "qq"), ...) {
-	# Declared in DESCRIPTION Suggests (optional; install from GitHub until on CRAN)
-	if (!requireNamespace(as.character("ggwas"), quietly = TRUE)) {
-		stop("The 'ggwas' package is required for plotting GWAS results. Install it with: remotes::install_github('bczech/ggwas')", call. = FALSE)
+#' set.seed(1)
+#' gwasDemo = data.frame(
+#'   SNP = paste0("rs", seq_len(600)),
+#'   CHR = rep(1:3, each = 200),
+#'   BP  = rep(seq_len(200) * 1000L, times = 3),
+#'   P   = stats::runif(600),
+#'   stringsAsFactors = FALSE
+#' )
+#' gwasDemo$P[c(50, 250, 450)] = c(1e-10, 2e-9, 1e-8)
+#' class(gwasDemo) = c("umx_GWAS", "data.frame")
+#' pMan = plot(gwasDemo, type = "manhattan", label_top_n = 3, title = "Synthetic GWAS")
+#' pQQ  = plot(gwasDemo, type = "qq", title = "Synthetic GWAS Q-Q")
+plot.umx_GWAS <- function(x, type = c("manhattan", "qq"), chromosomes = NULL, highlight_snps = NULL, label_top_n = 0, downsample = TRUE, downsample_n = 2e5, title = NULL, ...) {
+	if (!is.data.frame(x)) {
+		stop("`x` must be a umx_GWAS data.frame.", call. = FALSE)
 	}
 	type = match.arg(type)
 	if (type == "manhattan") {
-		# TODO clean up when ggwas goes on cran
-		# 2. Dynamically extract the function to bypass CRAN's static namespace check
-		ggwas_manhattan_plot_fn <- utils::getFromNamespace("manhattan_plot", "ggwas")
-		# 3. Execute seamlessly
-		return(ggwas_manhattan_plot_fn(x, chr = "CHR", bp = "BP", p = "P", snp = "SNP", ...))
-	} else if (type == "qq") {
-		ggwas_qq_plot_fn <- utils::getFromNamespace("qq_plot", "ggwas")
-		return(ggwas_qq_plot_fn(x, p = "P", ...))
+		return(xmu_gwas_manhattan(
+			x              = x,
+			chromosomes    = chromosomes,
+			highlight_snps = highlight_snps,
+			label_top_n    = label_top_n,
+			downsample     = downsample,
+			downsample_n   = downsample_n,
+			title          = title
+		))
 	}
+	return(xmu_gwas_qq(
+		x            = x,
+		downsample   = downsample,
+		downsample_n = downsample_n,
+		title        = title
+	))
+}
+
+#' Build a Manhattan Plot for GWAS Results
+#'
+#' @description
+#' Internal helper for [plot.umx_GWAS()] that constructs a cumulative-BP Manhattan plot using `ggplot2`.
+#' @param x A data frame with columns `CHR`, `BP`, `P`, and (when highlighting or labeling) `SNP`.
+#' @param chromosomes Optional vector of chromosomes to keep (`NULL` keeps all).
+#' @param highlight_snps Optional character vector of `SNP` IDs to overplot in firebrick.
+#' @param label_top_n Non-negative integer count of top SNPs (smallest `P`) to label with `geom_text`.
+#' @param downsample Logical; if `TRUE`, keep all SNPs with `P < 5e-8` and random-sample remaining SNPs to `downsample_n`.
+#' @param downsample_n Non-negative integer cap for sampled non-significant SNPs when `downsample = TRUE`.
+#' @param title Optional character string for the plot title (`NULL` omits title).
+#' @return A `ggplot` object.
+#' @noRd
+xmu_gwas_manhattan <- function(x, chromosomes = NULL, highlight_snps = NULL, label_top_n = 0, downsample = TRUE, downsample_n = 2e5, title = NULL) {
+	reqCols = c("CHR", "BP", "P")
+	if (!is.null(highlight_snps) || (is.numeric(label_top_n) && length(label_top_n) == 1L && label_top_n > 0)) {
+		reqCols = c(reqCols, "SNP")
+	}
+	missingCols = setdiff(reqCols, names(x))
+	if (length(missingCols) > 0L) {
+		stop("Missing required column(s) for Manhattan plot: ", paste(missingCols, collapse = ", "), call. = FALSE)
+	}
+
+	chrClean = sub("^[Cc][Hh][Rr]", "", trimws(as.character(x$CHR)))
+	bpVal    = suppressWarnings(as.numeric(x$BP))
+	pVal     = suppressWarnings(as.numeric(x$P))
+	snpVal   = if ("SNP" %in% names(x)) as.character(x$SNP) else rep(NA_character_, nrow(x))
+
+	validMask = !is.na(chrClean) & nzchar(chrClean) & is.finite(bpVal) & is.finite(pVal) & pVal >= 0 & pVal <= 1
+	if (!is.null(chromosomes)) {
+		keepChr   = sub("^[Cc][Hh][Rr]", "", trimws(as.character(chromosomes)))
+		validMask = validMask & (chrClean %in% keepChr)
+	}
+	if (!any(validMask)) {
+		stop("No valid GWAS rows remain to plot.", call. = FALSE)
+	}
+
+	chrClean = chrClean[validMask]
+	bpVal    = bpVal[validMask]
+	pVal     = pVal[validMask]
+	snpVal   = snpVal[validMask]
+	pVal[pVal == 0] = .Machine$double.xmin
+
+	# Order chromosomes naturally: numeric ascending, then X/Y/XY/MT/M, then any others alphabetically
+	uniqChr  = unique(chrClean)
+	numChr   = suppressWarnings(as.numeric(uniqChr))
+	numPart  = uniqChr[!is.na(numChr)][order(numChr[!is.na(numChr)])]
+	nonNum   = uniqChr[is.na(numChr)]
+	stdSex   = c("X", "Y", "XY", "MT", "M")
+	sexPart  = stdSex[stdSex %in% nonNum]
+	restPart = sort(setdiff(nonNum, stdSex))
+	chrLevels = c(numPart, sexPart, restPart)
+
+	nRows      = length(pVal)
+	xPos       = numeric(nRows)
+	colorGroup = character(nRows)
+	tickBreaks = numeric(length(chrLevels))
+	cumOffset  = 0
+	for (i in seq_along(chrLevels)) {
+		idx           = which(chrClean == chrLevels[i])
+		xPos[idx]     = bpVal[idx] + cumOffset
+		tickBreaks[i] = (min(xPos[idx]) + max(xPos[idx])) / 2
+		colorGroup[idx] = if (i %% 2L == 1L) "odd" else "even"
+		cumOffset     = max(xPos[idx])
+	}
+
+	fullDf = data.frame(
+		SNP        = snpVal,
+		CHR        = chrClean,
+		BP         = bpVal,
+		P          = pVal,
+		xPos       = xPos,
+		negLogP    = -log10(pVal),
+		colorGroup = colorGroup,
+		stringsAsFactors = FALSE
+	)
+
+	sigThreshold = 5e-8
+	if (isTRUE(downsample)) {
+		capN      = max(0L, as.integer(downsample_n))
+		sigIdx    = which(fullDf$P < sigThreshold)
+		nonSigIdx = which(fullDf$P >= sigThreshold)
+		if (length(nonSigIdx) > capN) {
+			sampledNonSig = if (capN > 0L) sample(nonSigIdx, size = capN) else integer(0)
+			keepIdx       = sort(c(sigIdx, sampledNonSig))
+		} else {
+			keepIdx = seq_len(nRows)
+		}
+	} else {
+		keepIdx = seq_len(nRows)
+	}
+	plotData = fullDf[keepIdx, , drop = FALSE]
+
+	p = ggplot2::ggplot(plotData, ggplot2::aes(x = .data$xPos, y = .data$negLogP, color = .data$colorGroup))
+	p = p + ggplot2::geom_point(size = 1.1, alpha = 0.85)
+	p = p + ggplot2::scale_color_manual(values = c(odd = "#30638E", even = "#A3A3A3"), guide = "none")
+	p = p + ggplot2::geom_hline(yintercept = -log10(5e-8), color = "red", linetype = "dashed")
+	p = p + ggplot2::geom_hline(yintercept = -log10(1e-5), color = "grey50", linetype = "dotted")
+
+	if (!is.null(highlight_snps) && length(highlight_snps) > 0L) {
+		hiData = fullDf[fullDf$SNP %in% as.character(highlight_snps), , drop = FALSE]
+		if (nrow(hiData) > 0L) {
+			p = p + ggplot2::geom_point(
+				data        = hiData,
+				mapping     = ggplot2::aes(x = .data$xPos, y = .data$negLogP),
+				color       = "firebrick",
+				size        = 1.8,
+				inherit.aes = FALSE
+			)
+		}
+	}
+
+	if (is.numeric(label_top_n) && length(label_top_n) == 1L && is.finite(label_top_n) && label_top_n > 0) {
+		topK    = min(as.integer(label_top_n), nrow(fullDf))
+		topData = fullDf[order(fullDf$P)[seq_len(topK)], , drop = FALSE]
+		p = p + ggplot2::geom_text(
+			data          = topData,
+			mapping       = ggplot2::aes(x = .data$xPos, y = .data$negLogP, label = .data$SNP),
+			vjust         = -0.6,
+			size          = 3,
+			color         = "black",
+			check_overlap = TRUE,
+			inherit.aes   = FALSE
+		)
+	}
+
+	p = p + ggplot2::scale_x_continuous(breaks = tickBreaks, labels = chrLevels)
+	p = p + ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.02, 0.12)))
+	p = p + ggplot2::labs(x = "Chromosome", y = expression(-log[10](P)), title = title)
+	p = p + ggplot2::theme_minimal()
+	p = p + ggplot2::theme(panel.grid.minor.x = ggplot2::element_blank())
+	return(p)
+}
+
+#' Build a Q-Q Plot for GWAS Results
+#'
+#' @description
+#' Internal helper for [plot.umx_GWAS()] that constructs a `-log10(P)` Q-Q plot with a 95% pointwise
+#' Beta confidence band using `ggplot2`. Expected quantiles and confidence bounds are computed on all
+#' valid SNPs before optional downsampling of non-significant points so tail positions remain unbiased.
+#' @param x A data frame with column `P`.
+#' @param downsample Logical; if `TRUE`, retain all SNPs with `P < 5e-8` and random-sample remaining SNPs to `downsample_n`.
+#' @param downsample_n Non-negative integer cap for sampled non-significant SNPs when `downsample = TRUE`.
+#' @param title Optional character string for the plot title (`NULL` omits title).
+#' @return A `ggplot` object.
+#' @noRd
+xmu_gwas_qq <- function(x, downsample = TRUE, downsample_n = 2e5, title = NULL) {
+	if (!("P" %in% names(x))) {
+		stop("Missing required column `P` for Q-Q plot.", call. = FALSE)
+	}
+	pVal      = suppressWarnings(as.numeric(x$P))
+	validMask = is.finite(pVal) & pVal >= 0 & pVal <= 1
+	if (!any(validMask)) {
+		stop("No valid GWAS P-values remain to plot.", call. = FALSE)
+	}
+
+	pVal            = pVal[validMask]
+	pVal[pVal == 0] = .Machine$double.xmin
+	pSorted         = sort(pVal)
+	nTotal          = length(pSorted)
+	idxSeq          = seq_len(nTotal)
+
+	obsLogP = -log10(pSorted)
+	expLogP = -log10(stats::qunif(stats::ppoints(nTotal)))
+	ciLow   = -log10(stats::qbeta(0.975, shape1 = idxSeq, shape2 = nTotal - idxSeq + 1L))
+	ciHigh  = -log10(stats::qbeta(0.025, shape1 = idxSeq, shape2 = nTotal - idxSeq + 1L))
+
+	sigThreshold = 5e-8
+	if (isTRUE(downsample)) {
+		capN      = max(0L, as.integer(downsample_n))
+		sigIdx    = which(pSorted < sigThreshold)
+		nonSigIdx = which(pSorted >= sigThreshold)
+		if (length(nonSigIdx) > capN) {
+			sampledNonSig = if (capN > 0L) sample(nonSigIdx, size = capN) else integer(0)
+			keepIdx       = sort(c(sigIdx, sampledNonSig))
+		} else {
+			keepIdx = idxSeq
+		}
+	} else {
+		keepIdx = idxSeq
+	}
+
+	qqData = data.frame(
+		expLogP = expLogP[keepIdx],
+		obsLogP = obsLogP[keepIdx],
+		ciLow   = ciLow[keepIdx],
+		ciHigh  = ciHigh[keepIdx]
+	)
+
+	p = ggplot2::ggplot(qqData, ggplot2::aes(x = .data$expLogP, y = .data$obsLogP))
+	p = p + ggplot2::geom_ribbon(ggplot2::aes(ymin = .data$ciLow, ymax = .data$ciHigh), fill = "grey85", alpha = 0.7)
+	p = p + ggplot2::geom_abline(intercept = 0, slope = 1, color = "red", linetype = "dashed")
+	p = p + ggplot2::geom_point(size = 1.2, color = "#30638E", alpha = 0.8)
+	p = p + ggplot2::labs(x = expression(Expected~~-log[10](P)), y = expression(Observed~~-log[10](P)), title = title)
+	p = p + ggplot2::theme_minimal()
+	return(p)
 }

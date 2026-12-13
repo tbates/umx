@@ -61,7 +61,6 @@ jobs:
       # Quick CI: no GenomicSEM (github install is slow/flaky; vignette is eval=FALSE).
       # Vignettes are skipped here — modification_indices/profile-CI knit is multi-hour;
       # full vignette build stays on weekly matrix / workflow_dispatch.
-      # ggwas is Suggests + Remotes (GitHub-only until on CRAN); pin github:: so pak does not look on CRAN.
       - name: Install Package Dependencies
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -73,7 +72,6 @@ jobs:
             any::DiagrammeRsvg
             any::rsvg
             any::lme4
-            github::bczech/ggwas
           needs: check
 
       - name: Check Package Structure
@@ -110,7 +108,6 @@ jobs:
             any::rsvg
             any::lme4
             any::RcppParallel
-            github::bczech/ggwas
           needs: check
 
       - name: Restore last GenomicMx library
@@ -175,7 +172,6 @@ jobs:
             any::MASS
             any::lifecycle
             any::lme4
-            github::bczech/ggwas
           needs: check
 
       - name: Compile and install GenomicMx
@@ -245,7 +241,6 @@ jobs:
             any::DiagrammeRsvg
             any::rsvg
             any::lme4
-            github::bczech/ggwas
           needs: check
 
       - name: Check Package Structure

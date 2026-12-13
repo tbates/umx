@@ -31,7 +31,8 @@ Use \code{NA} for continuous traits.}
 liability-scale conversion. Use \code{NA} for continuous traits.}
 
 \item{ld}{Path to folder containing LD score files (e.g. \verb{eur_w_ld_chr/},
-or \verb{$ld} from \code{\link[=umxGSEM_dl_tutorial_files]{umxGSEM_dl_tutorial_files()}}).}
+or \verb{$ld} from \code{\link[=umxGSEM_dl_tutorial_files]{umxGSEM_dl_tutorial_files()}}). Fetch production scores
+with \code{\link[=umxGSEM_dl_ld]{umxGSEM_dl_ld()}}.}
 
 \item{wld}{Path to weight LD score files. Ignored when \code{sep_weights = FALSE}
 (then \code{ld} is used for both, matching GenomicSEM).}
@@ -101,7 +102,7 @@ umxSummary(covstruc)
 }
 }
 \seealso{
-\code{\link[=umxGSEM_munge]{umxGSEM_munge()}}, \code{\link[=umxGSEM]{umxGSEM()}}, \link{Psych_LDSC}
+\code{\link[=umxGSEM_munge]{umxGSEM_munge()}}, \code{\link[=umxGSEM]{umxGSEM()}}, \link{Psych_LDSC}, \code{\link[=umxGSEM_dl_ld]{umxGSEM_dl_ld()}}
 
 Other GSEM:
 \code{\link{Anthro_LDSC}},
@@ -109,6 +110,7 @@ Other GSEM:
 \code{\link[=plot.umx_GWAS]{plot.umx_GWAS()}},
 \code{\link[=umxGSEM]{umxGSEM()}},
 \code{\link[=umxGSEM_GWAS]{umxGSEM_GWAS()}},
+\code{\link[=umxGSEM_dl_ld]{umxGSEM_dl_ld()}},
 \code{\link[=umxGSEM_dl_tutorial_files]{umxGSEM_dl_tutorial_files()}},
 \code{\link[=umxGSEM_label_ldsc]{umxGSEM_label_ldsc()}},
 \code{\link[=umxGSEM_munge]{umxGSEM_munge()}},

@@ -49,7 +49,8 @@ umx_CheckProject <- function(project_path = "/path/to/my/project") {
 #' @param population.prev Numeric vector of population prevalences for
 #'   liability-scale conversion. Use `NA` for continuous traits.
 #' @param ld Path to folder containing LD score files (e.g. `eur_w_ld_chr/`,
-#'   or `$ld` from [umxGSEM_dl_tutorial_files()]).
+#'   or `$ld` from [umxGSEM_dl_tutorial_files()]). Fetch production scores
+#'   with [umxGSEM_dl_ld()].
 #' @param wld Path to weight LD score files. Ignored when `sep_weights = FALSE`
 #'   (then `ld` is used for both, matching GenomicSEM).
 #' @param trait.names Optional names for the traits (default: munged file
@@ -70,7 +71,7 @@ umx_CheckProject <- function(project_path = "/path/to/my/project") {
 #' @export
 #' @md
 #' @family GSEM
-#' @seealso [umxGSEM_munge()], [umxGSEM()], [Psych_LDSC]
+#' @seealso [umxGSEM_munge()], [umxGSEM()], [Psych_LDSC], [umxGSEM_dl_ld()]
 #' @examples
 #' \dontrun{
 #' tut = umxGSEM_dl_tutorial_files()
@@ -103,10 +104,23 @@ umxGSEM_ldsc <- function(traits, sample.prev, population.prev, ld, wld, trait.na
 		stop("umxGSEM_ldsc requires 2 or more munged sumstats files.", call. = FALSE)
 	}
 	traits = normalizePath(as.character(traits), mustWork = TRUE)
-	ld = normalizePath(path.expand(ld), mustWork = TRUE)
-	if (!file.exists(file.path(ld, "1.l2.ldscore.gz"))) {
-		stop("ld folder must contain 1.l2.ldscore.gz (got ", ld, ").", call. = FALSE)
+	ldNeed = c(paste0(1:22, ".l2.ldscore.gz"), paste0(1:22, ".l2.M_5_50"))
+	badLd = missing(ld) || is.null(ld) || length(ld) != 1L || !dir.exists(ld) || !all(file.exists(file.path(ld, ldNeed)))
+	badWld = FALSE
+	if (isTRUE(sep_weights)) {
+		badWld = missing(wld) || is.null(wld) || length(wld) != 1L || !dir.exists(wld) || !all(file.exists(file.path(wld, ldNeed)))
 	}
+	bad = character()
+	if (badLd) {
+		bad = c(bad, "'ld'")
+	}
+	if (badWld) {
+		bad = c(bad, "'wld'")
+	}
+	if (length(bad) > 0L) {
+		stop("umxGSEM_ldsc needs 22-chromosome LD score files in ", paste(bad, collapse = " and "), ". Get them with ld_dir = umxGSEM_dl_ld() (or pass your own folder), then retry.", call. = FALSE)
+	}
+	ld = normalizePath(path.expand(ld), mustWork = TRUE)
 	if (isTRUE(sep_weights)) {
 		wld = normalizePath(path.expand(wld), mustWork = TRUE)
 	} else {
@@ -364,6 +378,114 @@ umxGSEM_dl_tutorial_files <- function(path = NULL, overwrite = FALSE, url= "defa
 		sumstats = normalizePath(sumstats, mustWork = TRUE),
 		ref = normalizePath(refFile, mustWork = TRUE)
 	)
+}
+
+
+#' Download European LD scores for GSEM/LDSC
+#'
+#' @description
+#' `umxGSEM_dl_ld` downloads the `eur_w_ld_chr` 22-chromosome LD scores
+#' (Berkeley Alkes EUR set, Zenodo mirror) used by [umxGSEM_ldsc()] for
+#' `ld` and `wld`. Files land in a persistent user cache and are reused
+#' on later calls.
+#'
+#' @details
+#' Standard path: `ld = umxGSEM_dl_ld()` downloads the scores once, caches
+#'   them across sessions, and returns the path ready for
+#'   `umxGSEM_ldsc(..., ld = ld, wld = ld)`.
+#'
+#' Offline / HPC path: fetch the archive yourself (Zenodo DOI
+#'   `10.5281/zenodo.8182036`) and unpack it where you like:
+#' ```
+#' curl -L -o eur_w_ld_chr.tar.gz "https://zenodo.org/records/8182036/files/eur_w_ld_chr.tar.gz?download=1" && tar -xzf eur_w_ld_chr.tar.gz
+#' ```
+#' then pass that folder as `dest` (or as `ld`/`wld`). Additional reference
+#'   files (`w_hm3.snplist`, `reference.1000G.maf.0.005.txt`) live in the
+#'   GenomicSEM Box folder (`https://utexas.box.com/s/vkd36n197m8klbaio3yzoxsee6sxo11v`).
+#'
+#' **Ancestry warning:** `eur_w_ld_chr` holds European-ancestry 1000G
+#'   HapMap3 LD scores only. They must match the ancestry of your GWAS
+#'   summary statistics; do not use them for other ancestries.
+#'
+#' Cache management: files live under `tools::R_user_dir("umx", "cache")`.
+#'   Wipe them with `unlink(tools::R_user_dir("umx", "cache"), recursive = TRUE)`.
+#'
+#' @param dest Directory to hold the LD files. Default:
+#'   `file.path(tools::R_user_dir("umx", "cache"), "eur_w_ld_chr")`.
+#' @param url Tarball URL. Default is the Zenodo `eur_w_ld_chr.tar.gz` mirror.
+#' @param md5 Expected MD5 of the tarball, or `NA` to skip verification.
+#'   Default `NULL` verifies against the European checksum, but only when
+#'   `url` is not supplied (custom URLs skip verification unless you pass
+#'   their `md5`).
+#' @param timeout Download timeout in seconds (raised, never lowered). Default 600.
+#' @param overwrite If `TRUE`, re-download even when files already exist. Default `FALSE`.
+#' @return The `dest` path holding the 22-chromosome LD score files.
+#' @export
+#' @md
+#' @family GSEM
+#' @seealso [umxGSEM_ldsc()], [umxGSEM_dl_tutorial_files()]
+#' @examples
+#' \dontrun{
+#' ld_dir = umxGSEM_dl_ld()
+#' }
+umxGSEM_dl_ld <- function(dest = file.path(tools::R_user_dir("umx", "cache"), "eur_w_ld_chr"),
+	url = "https://zenodo.org/records/8182036/files/eur_w_ld_chr.tar.gz?download=1",
+	md5 = NULL, timeout = 600, overwrite = FALSE) {
+	if (is.null(md5) && missing(url)) {
+		md5 = "e2f16343c4cfaa76caa7d0c03d26b489"
+	}
+	needed = c(paste0(1:22, ".l2.ldscore.gz"), paste0(1:22, ".l2.M_5_50"))
+	if (!overwrite && dir.exists(dest) && all(file.exists(file.path(dest, needed)))) {
+		message("Using cached eur_w_ld_chr in: ", dest)
+		return(dest)
+	}
+
+	oldTimeout = getOption("timeout")
+	on.exit(options(timeout = oldTimeout), add = TRUE)
+	options(timeout = max(timeout, oldTimeout))
+
+	tmpTar = tempfile(fileext = ".tar.gz")
+	tmpDir = tempfile("ldsc_")
+	on.exit(unlink(c(tmpTar, tmpDir), recursive = TRUE), add = TRUE)
+
+	message("Downloading eur_w_ld_chr (~33 MB)...")
+	ok = tryCatch(
+		suppressWarnings(utils::download.file(url, destfile = tmpTar, mode = "wb")),
+		error = function(e) {
+			stop("Download failed (", conditionMessage(e),
+				"). On offline/HPC machines, download manually from:\n  ", url,
+				call. = FALSE)
+		}
+	)
+	if (!identical(ok, 0L)) {
+		stop("Download returned non-zero status: ", ok, call. = FALSE)
+	}
+
+	if (!is.null(md5) && !is.na(md5)) {
+		got = unname(tools::md5sum(tmpTar))
+		if (!identical(got, md5)) {
+			stop("Checksum mismatch (expected ", md5, ", got ", got,
+				"). Archive may be truncated or updated.", call. = FALSE)
+		}
+	}
+
+	dir.create(tmpDir, recursive = TRUE, showWarnings = FALSE)
+	utils::untar(tmpTar, exdir = tmpDir)
+
+	# Handle archives that either include or omit a top-level eur_w_ld_chr/ folder
+	src = if (dir.exists(file.path(tmpDir, "eur_w_ld_chr"))) {
+		file.path(tmpDir, "eur_w_ld_chr")
+	} else {
+		tmpDir
+	}
+	if (!all(file.exists(file.path(src, needed)))) {
+		stop("Archive unpacked, but expected 22-chromosome LDSC files were not found.", call. = FALSE)
+	}
+
+	dir.create(dest, recursive = TRUE, showWarnings = FALSE)
+	file.copy(list.files(src, full.names = TRUE), dest, overwrite = TRUE)
+	message("Saved eur_w_ld_chr to: ", dest)
+	return(dest)
 }
 
 
@@ -1052,12 +1174,11 @@ umxGSEM_sumstats <- function(files, ref, trait.names = NULL, se.logit = TRUE, OL
 #' # 4. Examine results and make a new drug or something useful!
 #' head(GWAS)
 #' # Manhattan Plot (default)
-#' plot(gwas_res)
-#' plot(example_gwas, chromosomes= 1, label_top_n= 4, title="IQ GWAS") + theme_plos()
-#' volcano_plot(example_gwas, size_by = "AF", label_top_n = 3)
-#' 
+#' plot(GWAS)
+#' plot(GWAS, chromosomes = 1, label_top_n = 4, title = "GWAS (Chr 1)")
+#'
 #' # Q-Q Plot
-#' plot(gwas_res, type = "qq")
+#' plot(GWAS, type = "qq")
 #' 
 #' # ================
 #' # = Another demo =
@@ -1080,9 +1201,8 @@ umxGSEM_sumstats <- function(files, ref, trait.names = NULL, se.logit = TRUE, OL
 #' head(gwas_res)
 #' # Manhattan Plot (default)
 #' plot(gwas_res)
-#' plot(example_gwas, chromosomes= 1, label_top_n= 4, title="IQ GWAS") + theme_plos()
-#' volcano_plot(example_gwas, size_by = "AF", label_top_n = 3)
-#' 
+#' plot(gwas_res, chromosomes = 1, label_top_n = 4, title = "Simulated GWAS (Chr 1)")
+#'
 #' # Q-Q Plot
 #' plot(gwas_res, type = "qq")
 #' 

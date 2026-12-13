@@ -130,6 +130,10 @@ xmu_gsem_set_starts <- function(model, S) {
 	}
 	# 1-factor (or first latent) eigen starts
 	S_use = S[man, man, drop = FALSE]
+	# Guard non-finite or non-positive diagonal before cov2cor (avoids spurious diag(V) warning)
+	if (!all(is.finite(S_use)) || any(diag(S_use) <= 0)) {
+		return(model)
+	}
 	# Guard PD for eigen
 	ev = tryCatch(eigen(cov2cor(S_use), symmetric = TRUE), error = function(e) NULL)
 	if (is.null(ev)) {

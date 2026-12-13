@@ -85,12 +85,11 @@ GWAS = umxGSEM_GWAS(covstruc = Psych_LDSC, SNPs = snps,
 # 4. Examine results and make a new drug or something useful!
 head(GWAS)
 # Manhattan Plot (default)
-plot(gwas_res)
-plot(example_gwas, chromosomes= 1, label_top_n= 4, title="IQ GWAS") + theme_plos()
-volcano_plot(example_gwas, size_by = "AF", label_top_n = 3)
+plot(GWAS)
+plot(GWAS, chromosomes = 1, label_top_n = 4, title = "GWAS (Chr 1)")
 
 # Q-Q Plot
-plot(gwas_res, type = "qq")
+plot(GWAS, type = "qq")
 
 # ================
 # = Another demo =
@@ -113,8 +112,7 @@ print(Sys.time() - t0)
 head(gwas_res)
 # Manhattan Plot (default)
 plot(gwas_res)
-plot(example_gwas, chromosomes= 1, label_top_n= 4, title="IQ GWAS") + theme_plos()
-volcano_plot(example_gwas, size_by = "AF", label_top_n = 3)
+plot(gwas_res, chromosomes = 1, label_top_n = 4, title = "Simulated GWAS (Chr 1)")
 
 # Q-Q Plot
 plot(gwas_res, type = "qq")
@@ -129,6 +127,7 @@ Other GSEM:
 \code{\link{Psych_LDSC}},
 \code{\link[=plot.umx_GWAS]{plot.umx_GWAS()}},
 \code{\link[=umxGSEM]{umxGSEM()}},
+\code{\link[=umxGSEM_dl_ld]{umxGSEM_dl_ld()}},
 \code{\link[=umxGSEM_dl_tutorial_files]{umxGSEM_dl_tutorial_files()}},
 \code{\link[=umxGSEM_label_ldsc]{umxGSEM_label_ldsc()}},
 \code{\link[=umxGSEM_ldsc]{umxGSEM_ldsc()}},
