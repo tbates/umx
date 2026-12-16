@@ -1,6 +1,8 @@
 # Releases
 ## umx 4.85.0: Dev
 * Date: 2026-10-12 R 4.6.1
+* RENAMED & FIXED: `umx_make_fake_data()` is renamed to `umx_make_synthetic_dataframe()`; it now honors `n != nrow(dataset)` when ordered factors are present (previously generated `nrow(dataset)` rows), returns a properly named `data.frame` for all-numeric inputs (including matrices), handles single-numeric or all-ordered-factor tables without dropping dimensions, and permutes row-wise missingness masks instead of copying original row order.
+* NEW: `umx_make_synthetic_twin_data()` generates privacy-preserving parametric synthetic MZ/DZ (or multi-group) twin datasets from fitted models or raw twin data, matching FIML-saturated (or model-implied) means, covariances, and permuted missingness patterns (`empirical = TRUE` exact FIML matching or `empirical = FALSE` via `OpenMx::mxGenerateData()`), with nearest-neighbor DCR and rare-pattern privacy audits, optional twin-symmetry constraints (`equateTwins = TRUE`), model refit verification (`verifyModel = TRUE`), and an open-science sufficient-statistics CSV + `README.md` + standalone verification script export bundle (`outDir`).
 * NEW: `install.OpenMx()` reports up to date and skips the download when the installed GenomicMx binary already matches the release build (SHA check; dirty dev builds always refresh).
 * NEW: `umxVersion()` prints the loaded umx and OpenMx library paths (with the git-SHA stamp, this fully identifies the engine build).
 * FIXED: `install.OpenMx()` GenomicMx binary selection follows the release BUILD_INFO file instead of lexicographic SHA order (SHAs are random hex: the old code installed the August binary over the December one).
