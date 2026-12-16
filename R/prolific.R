@@ -111,7 +111,7 @@ xmu_read.markdown <- function(file, stringsAsFactors = FALSE, strip.white = TRUE
 #' @param baseOffset The numeric to start renumbering PIDs from (default = 1e4)
 #' @param extraColumns A deprecated synonym for alsoDrop
 #' @return - [[data.frame]]
-#' @seealso - [prolific_check_ID()], [prolific_read_demog()], [umx_merge_randomized_columns()] 
+#' @seealso - [prolific_check_ID()], [prolific_read_demog()], [umx_merge_randomized_columns()], [umx_make_synthetic_twin_data()]
 #' @export
 #' @family Data Functions
 #' @references <https://github.com/tbates/umx>, <https://tbates.github.io>
