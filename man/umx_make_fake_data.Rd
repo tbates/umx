@@ -29,7 +29,7 @@ umx_make_fake_data(
 
 \item{use.miss}{Whether to have data missing as in original (defaults to TRUE)}
 
-\item{mvt.method}{= Passed to hetcor (default = "eigen")}
+\item{mvt.method}{= Passed to mvtnorm::rmvnorm (default = "eigen")}
 
 \item{het.ML}{= Passed to hetcor (default = FALSE)}
 
@@ -37,7 +37,7 @@ umx_make_fake_data(
 }
 \value{
 \itemize{
-\item new dataframe
+\item new data.frame
 }
 }
 \description{
@@ -47,19 +47,20 @@ dataset must consist either of numeric variables or ordered
 factors. When one or more ordered factors are included,
 then a heterogeneous correlation matrix is computed using
 John Fox's polycor package. Pairwise complete observations
-are used for all covariances, and the exact pattern of
-missing data present in the input is placed in the output,
-provided a new sample size is not requested. Warnings from
-the polycor::hetcor function are suppressed.
+are used for all covariances, and a randomly permuted
+row-wise pattern of missing data matching the input is placed
+in the output (sampled with replacement when \code{n != nrow(dataset)}).
+Warnings from the \code{polycor::hetcor} function are suppressed by default.
 }
 \examples{
 fakeCars = umx_make_fake_data(mtcars)
 }
 \seealso{
-\code{\link[OpenMx:mxGenerateData]{OpenMx::mxGenerateData()}}
+\code{\link[OpenMx:mxGenerateData]{OpenMx::mxGenerateData()}}, \code{\link[=umx_make_synthetic_twin_data]{umx_make_synthetic_twin_data()}}
 
 Other Data Functions:
 \code{\link[=noNAs]{noNAs()}},
+\code{\link[=print.umxSyntheticTwinData]{print.umxSyntheticTwinData()}},
 \code{\link[=prolific_anonymize]{prolific_anonymize()}},
 \code{\link[=prolific_check_ID]{prolific_check_ID()}},
 \code{\link[=prolific_read_demog]{prolific_read_demog()}},
@@ -76,6 +77,7 @@ Other Data Functions:
 \code{\link[=umx_make_TwinData]{umx_make_TwinData()}},
 \code{\link[=umx_make_raw_from_cov]{umx_make_raw_from_cov()}},
 \code{\link[=umx_make_selection_data]{umx_make_selection_data()}},
+\code{\link[=umx_make_synthetic_twin_data]{umx_make_synthetic_twin_data()}},
 \code{\link[=umx_merge_randomized_columns]{umx_merge_randomized_columns()}},
 \code{\link[=umx_polychoric]{umx_polychoric()}},
 \code{\link[=umx_polypairwise]{umx_polypairwise()}},

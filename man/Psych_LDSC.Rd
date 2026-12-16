@@ -53,6 +53,7 @@ Other GSEM:
 \code{\link[=plot.umx_GWAS]{plot.umx_GWAS()}},
 \code{\link[=umxGSEM]{umxGSEM()}},
 \code{\link[=umxGSEM_GWAS]{umxGSEM_GWAS()}},
+\code{\link[=umxGSEM_dl_ld]{umxGSEM_dl_ld()}},
 \code{\link[=umxGSEM_dl_tutorial_files]{umxGSEM_dl_tutorial_files()}},
 \code{\link[=umxGSEM_label_ldsc]{umxGSEM_label_ldsc()}},
 \code{\link[=umxGSEM_ldsc]{umxGSEM_ldsc()}},

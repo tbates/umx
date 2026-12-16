@@ -465,8 +465,55 @@ test_that("umx_score_scale_get_base_names drops original names", {
 	expect_error(umx_score_scale_get_base_names(matrix(1:4, 2, dimnames = list(c("r1", "r2"), c("wt1", "wt2")))))
 })
 
+test_that("umx_make_fake_data handles numeric, matrix, mixed ordinal, n != nrow, and permuted missingness", {
+	set.seed(404L)
+	# All-numeric data.frame returns data.frame with proper column names
+	fakeCars = umx_make_fake_data(mtcars[, 1:4])
+	expect_true(is.data.frame(fakeCars))
+	expect_equal(dim(fakeCars), c(nrow(mtcars), 4L))
+	expect_equal(names(fakeCars), names(mtcars)[1:4])
 
+	# Matrix input preserves colnames and returns data.frame
+	matIn = as.matrix(mtcars[, 1:3])
+	fakeMat = umx_make_fake_data(matIn, n = 50L)
+	expect_true(is.data.frame(fakeMat))
+	expect_equal(dim(fakeMat), c(50L, 3L))
+	expect_equal(names(fakeMat), colnames(matIn))
 
+	# Missingness mask preserves exact NA counts while permuting row order
+	dfMiss = mtcars[, 1:4]
+	dfMiss[1:8, 1] = NA_real_
+	dfMiss[9:14, 3] = NA_real_
+	fakeMiss = umx_make_fake_data(dfMiss, use.miss = TRUE)
+	expect_equal(colSums(is.na(fakeMiss)), colSums(is.na(dfMiss)))
+	expect_false(identical(is.na(fakeMiss), is.na(dfMiss)))
 
+	# Mixed single-numeric + ordered factor with n != nrow(dataset)
+	nIn = 120L
+	xLat = stats::rnorm(nIn)
+	dfMix = data.frame(
+		x = round(10 + 2 * xLat + stats::rnorm(nIn, sd = 0.5), 2),
+		o1 = ordered(cut(xLat + stats::rnorm(nIn, sd = 0.5), breaks = c(-Inf, -0.5, 0.5, Inf), labels = c("low", "mid", "high"))),
+		o2 = ordered(cut(-xLat + stats::rnorm(nIn, sd = 0.7), breaks = c(-Inf, 0, Inf), labels = c("no", "yes")))
+	)
+	dfMix[1:10, "x"] = NA_real_
+	dfMix[11:18, "o1"] = NA
 
+	fakeMix = umx_make_fake_data(dfMix, n = 180L, use.miss = TRUE)
+	expect_true(is.data.frame(fakeMix))
+	expect_equal(dim(fakeMix), c(180L, 3L))
+	expect_equal(names(fakeMix), names(dfMix))
+	expect_true(is.numeric(fakeMix$x))
+	expect_true(is.ordered(fakeMix$o1))
+	expect_true(is.ordered(fakeMix$o2))
+	expect_equal(levels(fakeMix$o1), c("low", "mid", "high"))
+	expect_equal(levels(fakeMix$o2), c("no", "yes"))
 
+	# All-ordered-factor dataset (zero numeric columns)
+	fakeOrdOnly = umx_make_fake_data(dfMix[, c("o1", "o2")], n = 90L, use.miss = FALSE)
+	expect_true(is.data.frame(fakeOrdOnly))
+	expect_equal(dim(fakeOrdOnly), c(90L, 2L))
+	expect_true(is.ordered(fakeOrdOnly$o1))
+	expect_true(is.ordered(fakeOrdOnly$o2))
+	expect_equal(sum(is.na(fakeOrdOnly)), 0L)
+})

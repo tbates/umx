@@ -78,6 +78,7 @@ x = umx_cont_2_quantiles(rbinom(10000, 1, .5), nlevels = 2)
 \seealso{
 Other Data Functions:
 \code{\link[=noNAs]{noNAs()}},
+\code{\link[=print.umxSyntheticTwinData]{print.umxSyntheticTwinData()}},
 \code{\link[=prolific_anonymize]{prolific_anonymize()}},
 \code{\link[=prolific_check_ID]{prolific_check_ID()}},
 \code{\link[=prolific_read_demog]{prolific_read_demog()}},
@@ -94,6 +95,7 @@ Other Data Functions:
 \code{\link[=umx_make_fake_data]{umx_make_fake_data()}},
 \code{\link[=umx_make_raw_from_cov]{umx_make_raw_from_cov()}},
 \code{\link[=umx_make_selection_data]{umx_make_selection_data()}},
+\code{\link[=umx_make_synthetic_twin_data]{umx_make_synthetic_twin_data()}},
 \code{\link[=umx_merge_randomized_columns]{umx_merge_randomized_columns()}},
 \code{\link[=umx_polychoric]{umx_polychoric()}},
 \code{\link[=umx_polypairwise]{umx_polypairwise()}},
