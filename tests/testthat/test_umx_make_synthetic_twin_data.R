@@ -28,14 +28,45 @@ test_that("complete-data empirical synthesis matches FIML moments and reproduces
 	expect_lt(max(abs(stats::cov(syn$groups$MZ[, selVars]) - stats::cov(mz[, selVars]))), 1e-10)
 	expect_lt(max(abs(stats::cov(syn$groups$DZ[, selVars]) - stats::cov(dz[, selVars]))), 1e-10)
 
-	# Structural ACE refit recovers -2LL, AIC, and free parameters tightly
+	# Optimizer-free likelihood invariant: same fitted theta yields same -2LL on synthetic data
+	mAceEval = mAce
+	mAceEval$MZ@data = OpenMx::mxData(observed = syn$groups$MZ[, selVars], type = "raw")
+	mAceEval$DZ@data = OpenMx::mxData(observed = syn$groups$DZ[, selVars], type = "raw")
+	mAceEval = OpenMx::mxRun(mAceEval, useOptimizer = FALSE)
+	expect_lt(abs(summary(mAceEval)$Minus2LogLikelihood - summary(mAce)$Minus2LogLikelihood), 1e-8)
+
+	# Structural ACE refit recovers -2LL, AIC, model-implied moments, and standardized A/C/E
+	# (invariant to Cholesky sign flips and flat likelihood valleys near c = 0)
 	expect_false(is.null(syn$modelComparison))
 	fitTab = syn$modelComparison$fit
 	llDiff = fitTab$diff[fitTab$metric == "minus2LL"]
 	aicDiff = fitTab$diff[fitTab$metric == "AIC"]
 	expect_lt(abs(llDiff), 1e-4)
 	expect_lt(abs(aicDiff), 1e-4)
-	expect_lt(max(abs(syn$modelComparison$params$diff)), 1e-3)
+
+	mSynth = syn$modelComparison$synthModel
+	for (gName in c("MZ", "DZ")) {
+		exReal = OpenMx::mxGetExpected(mAce, c("covariance", "means"), subname = gName)
+		exSynth = OpenMx::mxGetExpected(mSynth, c("covariance", "means"), subname = gName)
+		sdReal = sqrt(diag(exReal$covariance))
+		sdSynth = sqrt(diag(exSynth$covariance))
+		expect_lt(max(abs(stats::cov2cor(exSynth$covariance) - stats::cov2cor(exReal$covariance))), 1e-3)
+		expect_lt(max(abs(sdSynth - sdReal) / sdReal), 1e-3)
+		expect_lt(max(abs(as.numeric(exSynth$means) - as.numeric(exReal$means)) / sdReal), 1e-3)
+	}
+	aReal = OpenMx::mxEval(A, mAce$top)
+	cReal = OpenMx::mxEval(C, mAce$top)
+	eReal = OpenMx::mxEval(E, mAce$top)
+	vReal = aReal + cReal + eReal
+	aSynth = OpenMx::mxEval(A, mSynth$top)
+	cSynth = OpenMx::mxEval(C, mSynth$top)
+	eSynth = OpenMx::mxEval(E, mSynth$top)
+	vSynth = aSynth + cSynth + eSynth
+	dReal = diag(1 / sqrt(diag(vReal)))
+	dSynth = diag(1 / sqrt(diag(vSynth)))
+	expect_lt(max(abs(dSynth %*% aSynth %*% dSynth - dReal %*% aReal %*% dReal)), 1e-3)
+	expect_lt(max(abs(dSynth %*% cSynth %*% dSynth - dReal %*% cReal %*% dReal)), 1e-3)
+	expect_lt(max(abs(dSynth %*% eSynth %*% dSynth - dReal %*% eReal %*% dReal)), 1e-3)
 
 	# print method runs cleanly and mentions key sections
 	printed = utils::capture.output(print(syn))
