@@ -13,7 +13,8 @@ umxCompare(
   compareWeightedAIC = FALSE,
   silent = FALSE,
   file = "tmp.html",
-  uncertainty = c("none", "SE", "MLR", "CI")
+  uncertainty = c("none", "SE", "MLR", "CI"),
+  collate = c("auto", "init", "show", "off")
 )
 }
 \arguments{
@@ -36,6 +37,8 @@ create a web table and open your default browser.
 \item{file}{file to write html too if report = "html" (defaults to "tmp.html")}
 
 \item{uncertainty}{What type of parameter uncertainty to report: "SE" (standard ML standard errors), "MLR" (robust standard errors and robust fit), "CI" (profile likelihood confidence intervals), or "none" (none).}
+
+\item{collate}{Control collating tables across multiple \code{umxCompare()} calls: \code{"auto"} (default; append automatically if a collation store is active), \code{"init"} (start a fresh store; if models are supplied, also compare and append them), \code{"show"} (print and return the collated table without clearing the store; if models are supplied, append them first), or \code{"off"} (drop the store and stop collating).}
 }
 \description{
 umxCompare compares two or more \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}}s. It has several nice features:
@@ -114,7 +117,7 @@ set that attribute. Inequality constraints contribute 0 and do not produce a lin
 
 \strong{Collating several calls}
 
-\code{\link[=umx_table_collate]{umx_table_collate()}} \code{"init"} starts a store. Each later \code{umxCompare()} appends its table, including a call with \code{silent = TRUE}. \code{"show"} prints the stacked rows. The first table fixes the column names and the engine (ML, MLR, or WLS). A later table that does not match is not stored, and this function stops. \eqn{\Delta} AIC stays the value from the call that made the row.
+Pass \code{collate = "init"} on your first \code{umxCompare()} call (or call bare \code{umxCompare(collate = "init")}) to start a store. Each subsequent \code{umxCompare()} call (default \code{collate = "auto"}) appends its table, including calls with \code{silent = TRUE}. Call \code{umxCompare(collate = "show")} (or \code{umxCompare(m2, m3, collate = "show")}) to print the stacked table without clearing the store, and \code{umxCompare(collate = "off")} to stop collating. The first table fixes the column names and the engine (ML, MLR, or WLS); a later table that does not match is refused. \eqn{\Delta} AIC stays the value from the call that made the row.
 }
 \examples{
 \dontrun{
@@ -140,6 +143,12 @@ umxCompare(m1, c(m2, m3))
 umxCompare(m1, c(m2, m3), compareWeightedAIC = TRUE)
 umxCompare(c(m1, m2), c(m2, m3), all = TRUE)
 
+# Collate multiple separate comparisons into one table
+umxCompare(m1, m2, collate = "init")
+umxCompare(m2, m3)
+umxCompare(collate = "show", report = "html")
+umxCompare(collate = "off")
+
 manifests = names(demoOneFactor)
 m1 = umxRAM("WLS", data = demoOneFactor, type = "DWLS",
 	umxPath("G", to = manifests),
@@ -158,7 +167,7 @@ umxCompare(m1, m2, report = "html") # Open table in browser
 }
 \seealso{
 \itemize{
-\item \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=umxRAM]{umxRAM()}}, \code{\link[=umxCompare]{umxCompare()}}, \code{\link[=umx_table_collate]{umx_table_collate()}}
+\item \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=umxRAM]{umxRAM()}}, \code{\link[=umxCompare]{umxCompare()}}
 }
 
 Other Model Summary and Comparison:

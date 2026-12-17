@@ -223,7 +223,6 @@ Other Get and set:
 \code{\link[=umx_detect_cores]{umx_detect_cores()}},
 \code{\link[=umx_get_checkpoint]{umx_get_checkpoint()}},
 \code{\link[=umx_get_options]{umx_get_options()}},
-\code{\link[=umx_scale_reliabilities]{umx_scale_reliabilities()}},
 \code{\link[=umx_set_auto_plot]{umx_set_auto_plot()}},
 \code{\link[=umx_set_auto_run]{umx_set_auto_run()}},
 \code{\link[=umx_set_checkpoint]{umx_set_checkpoint()}},
@@ -238,8 +237,7 @@ Other Get and set:
 \code{\link[=umx_set_plot_format]{umx_set_plot_format()}},
 \code{\link[=umx_set_separator]{umx_set_separator()}},
 \code{\link[=umx_set_silent]{umx_set_silent()}},
-\code{\link[=umx_set_table_format]{umx_set_table_format()}},
-\code{\link[=umx_table_collate]{umx_table_collate()}}
+\code{\link[=umx_set_table_format]{umx_set_table_format()}}
 
 Other Check or test:
 \code{\link[=umx_check_names]{umx_check_names()}},

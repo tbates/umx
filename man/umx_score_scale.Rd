@@ -21,7 +21,9 @@ umx_score_scale(
   omegaNfactors = 1,
   digits = 2,
   verbose = FALSE,
-  suffix = ""
+  suffix = "",
+  collate = c("auto", "init", "show", "off"),
+  report = c("markdown", "html")
 )
 }
 \arguments{
@@ -45,7 +47,7 @@ umx_score_scale(
 
 \item{minManifests}{How many missing items to tolerate for an individual (when score = factor)}
 
-\item{alpha}{Print reliability (omega and Cronbach's alpha, default = FALSE). If a store was started with \code{\link[=umx_scale_reliabilities]{umx_scale_reliabilities()}} \code{"init"}, the alpha and omega values are also added to that store.}
+\item{alpha}{Print reliability (omega and Cronbach's alpha, default = FALSE). If a reliability collation store was started with \code{collate = "init"}, the alpha and omega values are also added to that store.}
 
 \item{mapStrings}{Recoding input like "No"/"Maybe"/"Yes" into numeric values (0,1,2)}
 
@@ -58,10 +60,14 @@ umx_score_scale(
 \item{verbose}{Whether to print the whole omega output (FALSE)}
 
 \item{suffix}{(if dealing with, e.g. "_T1")}
+
+\item{collate}{Control collating scale reliabilities across calls: \code{"auto"} (default; append automatically when \code{alpha = TRUE} and a store is active), \code{"init"} (start a fresh store; when \code{data} is supplied, also score the scale and append if \code{alpha = TRUE}), \code{"show"} (print and return the collated reliability table without clearing the store; must be called without \code{data}), or \code{"off"} (drop the store and stop collating).}
+
+\item{report}{Format for \code{collate = "show"}: \code{"markdown"} (default) or \code{"html"}.}
 }
 \value{
 \itemize{
-\item scores
+\item scores (or the collated reliability \code{data.frame} invisibly when called with \code{collate = "show"}, or \code{NULL} invisibly for bare \code{collate = "off"}).
 }
 }
 \description{
@@ -91,43 +97,60 @@ data(bfi)
 
 # Handscore subject 1
 # A1(R)+A2+A3+A4+A5 = (6+1)-2 +4+3+4+4 = 20
-
-tmp = umx_score_scale(base = "A", pos = 2:5, rev = 1, max = 6, data= bfi, name = "A")
-tmp[1, namez(tmp, "A",ignore.case = FALSE)]
+tmpDF = bfi
+tmpDF = umx_score_scale(base = "A", name = "A", pos = 2:5, rev = 1, max = 6, data= tmpDF)
+tmpDF[1, namez(tmp, "A",ignore.case = FALSE)]
 #  A1 A2 A3 A4 A5  A
 #  2  4  3  4  4  20
 
-# ====================
-# = Request the mean =
-# ====================
-tmp = umx_score_scale(name = "A", base = "A", 
-   pos = 2:5, rev = 1, max = 6, data= bfi, score="mean")
-tmp$A[1] # = 4
+# ==============
+# = Score mean =
+# ==============
+tmpDF = umx_score_scale(name = "A", base = "A", 
+   pos = 2:5, rev = 1, max = 6, data= tmpDF, score="mean")
+tmpDF$A[1] # = 4
 
-# ========================
-# = Request factor score =
-# ========================
+# ================
+# = Factor score =
+# ================
 \dontrun{
-tmp = umx_score_scale(name = "A", base = "A", pos = 2:5, rev = 1,
-   max = 6, score = "factor", minManifests = 4, data= bfi)
+tmpDF = umx_score_scale(name = "A", base = "A", pos = 2:5, rev = 1,
+   max = 6, score = "factor", minManifests = 4, data= tmpDF)
 #            g
-# A2 0.6574826
-# A3 0.7581274
-# A4 0.4814788
-# A5 0.6272332
-# A1 0.3736021
+# A2 0.657
+# A3 0.758
+# A4 0.481
+# A5 0.627
+# A1 0.373
 
-# ==================
-# = Request alpha  =
-# ==================
+# ================
+# = Reliability  =
+# ================
 
-tmp=umx_score_scale(base="A", pos=2:5, rev=1, max=6, data=bfi, alpha=TRUE)
+tmpDF=umx_score_scale(base="A", pos=2:5, rev=1, max=6, data=tmpDF, alpha=TRUE)
 # omega t = 0.72
+
+# = Collate the reliabilities of multiple scales!  =
+tmpDF = umx_score_scale(base="N", pos=1:5, max=6, data=tmpDF, alpha=TRUE, collate="init")
+tmpDF = umx_score_scale(base="E", pos=3:5, rev=1:2, max=6, data=tmpDF, alpha=TRUE)
+tmpDF = umx_score_scale(base="O", pos=c(1,3,4), rev=c(2,5), max=6, data=tmpDF, alpha=TRUE)
+umx_score_scale(collate="show", report="html")
+umx_score_scale(collate="off")
+
+# |scale   | reliability|type    |
+# |:-------|-----------:|:-------|
+# |N_score |        0.81|alpha   |
+# |N_score |        0.82|omega_t |
+# |E_score |        0.76|alpha   |
+# |E_score |        0.76|omega_t |
+# |O_score |        0.60|alpha   |
+# |O_score |        0.62|omega_t |
+
 }
 
-# ==================
-# = na.rm = TRUE ! =
-# ==================
+# =====================================
+# = reject na cases with na.rm = TRUE =
+# =====================================
 tmpDF = bfi
 tmpDF[1, "A1"] = NA
 tmp = umx_score_scale("A", pos = 2:5, rev = 1, max = 6, data= tmpDF, score="mean")
@@ -186,7 +209,7 @@ bfi= umx_score_scale(name="As", base="As", pos=2:5, rev=1, mapStrings = mapStrin
 }
 }
 \seealso{
-\code{\link[=umx_scale_reliabilities]{umx_scale_reliabilities()}}, \code{\link[=umx_strings2numeric]{umx_strings2numeric()}}
+\code{\link[=umx_strings2numeric]{umx_strings2numeric()}}
 
 Other Data Functions:
 \code{\link[=noNAs]{noNAs()}},
