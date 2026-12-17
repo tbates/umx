@@ -110,77 +110,49 @@ umx_set_plot_format <- function(umx.plot.format = NULL, silent = FALSE) {
 }
 
 
-#' Accumulate scale reliabilities and report them as a table
+#' Accumulate scale reliabilities and report them as a table (internal)
 #'
-#' [umx_score_scale()] with `alpha = TRUE` prints reliability coefficients.
-#' `umx_scale_reliabilities()` collects these across scales, then reports them together.
+#' Internal backing store for `umx_score_scale(..., collate = ...)`.
+#' [umx_score_scale()] with `alpha = TRUE` computes reliability coefficients, and
+#' `xmu_collate_reliabilities()` stores and formats them across calls.
 #'
-#' To use, call with `"init"`, score your scales, then call with `"show"`.
-#' 
-#' @param action One of `"init"` (start or clear the store), `"add"` (append one row), or `"show"` (print and return the table). `"print"` is accepted as an alias of `"show"`. Default `"show"`.
+#' @param action One of `"init"` (start or clear the store), `"add"` (append one row), `"show"` (print and return the table), or `"off"` (drop the store). `"print"` is accepted as an alias of `"show"`. Default `"show"`.
 #' @param scale_name Name of the scale (single string, required when `action = "add"`).
 #' @param reliability Reliability value (single numeric, required when `action = "add"`).
 #' @param type Type of reliability: one of `"omega_t"` (the default), `"alpha"`, or `"omega_h"`. When `action = "add"`, a single string. When `action = "show"`, an optional filter: one or more types to report (the default reports all rows).
 #' @param report Format for the printed table: `"markdown"` or `"html"`.
 #' @param digits Decimal places for the printed table (default 2). Display only: stored values keep full precision.
-#' @return - invisible `data.frame` with columns `scale`, `reliability`, and `type`
-#' @export
-#' @seealso	[umx_score_scale()], [umx_strings2numeric()]
-#' @family Get and set
-#' @examples
-#' # A simple walkthrough:
-#' umx_scale_reliabilities("init")
-#' umx_scale_reliabilities("add", scale_name="IQ", reliability=.946)
-#' umx_scale_reliabilities("show")
-#' # |scale | reliability|type    |
-#' # |:-----|-----------:|:-------|
-#' # |IQ    |       0.946|omega_t |
-#'
-#' # Using it in real life
-#' \dontrun{
-#' data(bfi, package = "psychTools")
-#' umx_scale_reliabilities("init")
-#' bfi = umx_score_scale(name = "A", base= "A", pos = 2:5, rev = 1, max = 6,
-#' 		data = bfi, alpha = TRUE)
-#' bfi = umx_score_scale(name = "C", base= "C", pos = c(1:3), rev = c(4,5), max = 6,
-#' 		data = bfi, alpha = TRUE, score="mean")
-#' umx_scale_reliabilities("show", type = "alpha")
-#' }
-#' # |   |scale | reliability|type  |
-#' # |:--|:-----|-----------:|:-----|
-#' # |1  |A     |        0.70|alpha |
-#' # |3  |C     |        0.73|alpha |
-#'
-#' # More examples
-#' umx_scale_reliabilities("init") # start with an empty store
-#' umx_scale_reliabilities("add",scale_name="Agreeableness", reliability= 0.72, type= "alpha")
-#' umx_scale_reliabilities("add",scale_name="Agreeableness", reliability= 0.75, type= "omega_t")
-#' # type defaults to "omega_t"
-#' umx_scale_reliabilities("add", scale_name = "Extraversion", reliability = 0.81) 
-#' umx_scale_reliabilities("show")
-#' umx_scale_reliabilities("show", type = "alpha") # just the alphas
-#' umx_scale_reliabilities("init") # clear the store
-umx_scale_reliabilities <- function(action = c("show", "init", "add", "print"), scale_name = NULL, reliability = NULL, type = c("omega_t", "alpha", "omega_h"), report = c("markdown", "html"), digits = 2) {
-	action = xmu_match.arg(action, c("show", "init", "add", "print"))
-	if(action == "print"){ action = "show" }
-	if(action == "init"){
+#' @return - invisible `data.frame` with columns `scale`, `reliability`, and `type`, or `NULL` for `"off"`.
+#' @keywords internal
+#' @seealso [umx_score_scale()], [xmu_collate_tables()]
+#' @family xmu internal not for end user
+xmu_collate_reliabilities <- function(action = c("show", "init", "add", "print", "off"), scale_name = NULL, reliability = NULL, type = c("omega_t", "alpha", "omega_h"), report = c("markdown", "html"), digits = 2) {
+	action = xmu_match.arg(action, c("show", "init", "add", "print", "off"))
+	if (action == "print") {
+		action = "show"
+	}
+	if (action == "off") {
+		options("umx_scale_reliabilities" = NULL)
+		return(invisible(NULL))
+	}
+	if (action == "init") {
 		relTable = data.frame(scale = character(), reliability = numeric(), type = character(), stringsAsFactors = FALSE)
 		options("umx_scale_reliabilities" = relTable)
 		invisible(relTable)
-	} else if(action == "add"){
-		if(is.null(scale_name) || length(scale_name) != 1L || !is.character(scale_name) || is.na(scale_name) || !nzchar(scale_name)){
+	} else if (action == "add") {
+		if (is.null(scale_name) || length(scale_name) != 1L || !is.character(scale_name) || is.na(scale_name) || !nzchar(scale_name)) {
 			stop("When action = 'add', scale_name must be a single non-empty string.")
 		}
-		if(is.null(reliability) || length(reliability) != 1L || !is.numeric(reliability)){
+		if (is.null(reliability) || length(reliability) != 1L || !is.numeric(reliability)) {
 			stop("When action = 'add', reliability must be a single numeric value.")
 		}
-		if(missing(type)){
+		if (missing(type)) {
 			type = "omega_t"
-		} else if(is.null(type) || length(type) != 1L || !is.character(type) || is.na(type) || !nzchar(type) || !(type %in% c("omega_t", "alpha", "omega_h"))){
+		} else if (is.null(type) || length(type) != 1L || !is.character(type) || is.na(type) || !nzchar(type) || !(type %in% c("omega_t", "alpha", "omega_h"))) {
 			stop("When action = 'add', type must be one of 'omega_t' (the default), 'alpha', or 'omega_h'.")
 		}
 		relTable = getOption("umx_scale_reliabilities")
-		if(is.null(relTable)){
+		if (is.null(relTable)) {
 			relTable = data.frame(scale = character(), reliability = numeric(), type = character(), stringsAsFactors = FALSE)
 		}
 		relTable = relTable[!(relTable$scale == scale_name & relTable$type == type), , drop = FALSE]
@@ -190,21 +162,27 @@ umx_scale_reliabilities <- function(action = c("show", "init", "add", "print"), 
 		options("umx_scale_reliabilities" = relTable)
 		invisible(relTable)
 	} else {
-		if(missing(type)){
+		report = match.arg(report)
+		if (missing(type)) {
 			type = NULL # show all rows
 		}
-		if(!is.null(type)){
-			if(!is.character(type) || length(type) < 1L || any(is.na(type)) || any(!nzchar(type))){
+		if (!is.null(type)) {
+			if (!is.character(type) || length(type) < 1L || any(is.na(type)) || any(!nzchar(type))) {
 				stop("When action = 'show', type must be one or more non-empty strings, e.g. 'alpha'.")
 			}
 		}
 		relTable = getOption("umx_scale_reliabilities")
-		if(!is.null(relTable) && !is.null(type)){
+		storeActive = !is.null(relTable)
+		if (storeActive && !is.null(type)) {
 			relTable = relTable[relTable$type %in% type, , drop = FALSE]
 		}
-		if(is.null(relTable) || nrow(relTable) == 0L){
-			if(is.null(type)){
-				message("No scale reliabilities stored: call umx_scale_reliabilities('init'), score scales with alpha = TRUE, then umx_scale_reliabilities('show').")
+		if (!storeActive || nrow(relTable) == 0L) {
+			if (is.null(type)) {
+				if (!storeActive) {
+					message("No scale reliabilities stored: call umx_score_scale(..., alpha = TRUE, collate = 'init'), then umx_score_scale(collate = 'show').")
+				} else {
+					message("No scale reliabilities stored yet: score scales with alpha = TRUE, then call umx_score_scale(collate = 'show').")
+				}
 			} else {
 				message("No stored reliabilities of type ", paste(sQuote(type), collapse = ", "), ".")
 			}
@@ -217,11 +195,12 @@ umx_scale_reliabilities <- function(action = c("show", "init", "add", "print"), 
 	}
 }
 
-#' Stack [umxCompare()] tables from separate calls.
+#' Stack [umxCompare()] tables from separate calls (internal)
 #'
-#' `umxCompare()` prints one table per call. `umx_table_collate()` keeps those tables and prints them as one.
+#' Internal backing store for `umxCompare(..., collate = ...)`.
+#' `umxCompare()` prints one table per call. `xmu_collate_tables()` keeps those tables and prints them as one.
 #'
-#' Call `"init"`, run the comparisons, then call `"show"`. While the store is active, each [umxCompare()] appends the table it already built, including a call with `silent = TRUE`. That call still prints on its own unless `silent = TRUE`.
+#' Start a store with `umxCompare(..., collate = "init")`, run comparisons, then show the stacked table with `umxCompare(collate = "show")`. While the store is active, each [umxCompare()] appends the table it already built, including a call with `silent = TRUE`.
 #'
 #' The first table fixes the column names and the engine (`"ML"`, `"MLR"`, or `"WLS"`). A later table with different columns, or a different engine, is not stored. [umxCompare()] stops on that call. `"init"` starts a new store.
 #'
@@ -242,27 +221,11 @@ umx_scale_reliabilities <- function(action = c("show", "init", "add", "print"), 
 #' @param digits Decimal places for the printed table at `"show"` (default 3). Display only.
 #' @param file File for `report = "html"`. Passed to [umx_print()]. Default `"tmp.html"`.
 #' @return The stacked comparison `data.frame`, invisibly. Constraint lines are `attr(, "constraintNotes")` when any model has an equality constraint. MLR scaling factors are `attr(, "robustScalingFactors")`. `"init"`, and `"show"` when the store is empty, return a zero-row `data.frame`. `"off"` returns `NULL`.
-#' @export
-#' @family Get and set
-#' @seealso [umxCompare()], [umx_scale_reliabilities()], [umx_print()]
+#' @keywords internal
+#' @family xmu internal not for end user
+#' @seealso [umxCompare()], [xmu_collate_reliabilities()], [umx_print()]
 #' @md
-#' @examples
-#' one = data.frame(Model = c("m1", "m2"), EP = c(4, 3), check.names = FALSE)
-#' two = data.frame(Model = c("m2", "m3"), EP = c(3, 2), check.names = FALSE)
-#' umx_table_collate("init")
-#' umx_table_collate("add", table = one, engine = "ML")
-#' umx_table_collate("add", table = two, engine = "ML")
-#' umx_table_collate("show")
-#' umx_table_collate("off")
-#'
-#' \dontrun{
-#' umx_table_collate("init")
-#' umxCompare(m1, m2)
-#' umxCompare(m2, m3)
-#' umx_table_collate("show", report = "html")
-#' umx_table_collate("off")
-#' }
-umx_table_collate <- function(action = c("show", "init", "add", "print", "off"), table = NULL, engine = NULL, report = c("markdown", "html"), digits = 3, file = "tmp.html") {
+xmu_collate_tables <- function(action = c("show", "init", "add", "print", "off"), table = NULL, engine = NULL, report = c("markdown", "html"), digits = 3, file = "tmp.html") {
 	action = xmu_match.arg(action, c("show", "init", "add", "print", "off"))
 	if (action == "print") {
 		action = "show"
@@ -284,12 +247,12 @@ umx_table_collate <- function(action = c("show", "init", "add", "print", "off"),
 
 	store = getOption("umx_table_collate")
 	if (!is.null(store) && (!is.list(store) || is.null(store$table) || !is.data.frame(store$table))) {
-		stop("umx_table_collate store is not a table store. Call umx_table_collate('init').")
+		stop("Comparison table store is not a table store. Call umxCompare(collate = 'init').")
 	}
 
 	if (action == "add") {
 		if (is.null(store)) {
-			stop("Call umx_table_collate('init') before adding a table.")
+			stop("Call umxCompare(collate = 'init') before adding a table.")
 		}
 		if (!is.data.frame(table)) {
 			stop("When action = 'add', table must be a data.frame.")
@@ -321,7 +284,7 @@ umx_table_collate <- function(action = c("show", "init", "add", "print", "off"),
 
 		if (ncol(store$table) > 0 && !identical(names(store$table), names(bare))) {
 			stop(
-				"umx_table_collate cannot stack this table onto the stored one. Stored columns: ",
+				"xmu_collate_tables cannot stack this table onto the stored one. Stored columns: ",
 				paste(names(store$table), collapse = ", "),
 				". New columns: ",
 				paste(names(bare), collapse = ", "),
@@ -330,9 +293,9 @@ umx_table_collate <- function(action = c("show", "init", "add", "print", "off"),
 		}
 		if (!is.na(store$engine) && !is.null(engine) && store$engine != engine) {
 			stop(
-				"umx_table_collate is storing ", store$engine,
+				"xmu_collate_tables is storing ", store$engine,
 				" tables. This table is ", engine,
-				". Call umx_table_collate('init') to start a new store."
+				". Call umxCompare(..., collate = 'init') to start a new store."
 			)
 		}
 
@@ -351,7 +314,7 @@ umx_table_collate <- function(action = c("show", "init", "add", "print", "off"),
 		for (scalingName in scalingNames) {
 			if (scalingName %in% names(store$robustScalingFactors)) {
 				if (!isTRUE(all.equal(store$robustScalingFactors[[scalingName]], newScaling[[scalingName]]))) {
-					stop("umx_table_collate already has a different robust scaling factor for ", scalingName, ".")
+					stop("xmu_collate_tables already has a different robust scaling factor for ", scalingName, ".")
 				}
 			} else {
 				store$robustScalingFactors[[scalingName]] = newScaling[[scalingName]]
@@ -361,11 +324,11 @@ umx_table_collate <- function(action = c("show", "init", "add", "print", "off"),
 	} else {
 		report = match.arg(report)
 		if (is.null(store)) {
-			message("No comparison table store is active. Call umx_table_collate('init'), run umxCompare(), then umx_table_collate('show').")
+			message("No comparison table store is active. Call umxCompare(..., collate = 'init'), run comparisons, then call umxCompare(collate = 'show').")
 			return(invisible(data.frame()))
 		}
 		if (nrow(store$table) == 0) {
-			message("The comparison table store is empty. Run umxCompare(), then umx_table_collate('show').")
+			message("The comparison table store is empty. Run umxCompare(), then call umxCompare(collate = 'show').")
 			return(invisible(data.frame()))
 		}
 		umx_print(store$table, digits = digits, zero.print = "0", caption = "Collated model comparisons", report = report, file = file)

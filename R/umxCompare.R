@@ -73,7 +73,7 @@
 #'
 #' **Collating several calls**
 #'
-#' [umx_table_collate()] `"init"` starts a store. Each later `umxCompare()` appends its table, including a call with `silent = TRUE`. `"show"` prints the stacked rows. The first table fixes the column names and the engine (ML, MLR, or WLS). A later table that does not match is not stored, and this function stops. \eqn{\Delta} AIC stays the value from the call that made the row.
+#' Pass `collate = "init"` on your first `umxCompare()` call (or call bare `umxCompare(collate = "init")`) to start a store. Each subsequent `umxCompare()` call (default `collate = "auto"`) appends its table, including calls with `silent = TRUE`. Call `umxCompare(collate = "show")` (or `umxCompare(m2, m3, collate = "show")`) to print the stacked table without clearing the store, and `umxCompare(collate = "off")` to stop collating. The first table fixes the column names and the engine (ML, MLR, or WLS); a later table that does not match is refused. \eqn{\Delta} AIC stays the value from the call that made the row.
 #'
 #' @param base The base [OpenMx::mxModel()] for comparison
 #' @param comparison The model (or list of models) which will be compared for fit with the base model (can be empty)
@@ -86,8 +86,9 @@
 #' @param compareWeightedAIC Show the Wagenmakers AIC weighted comparison (default = FALSE)
 #' @param silent (don't print, just return the table as a dataframe (default = FALSE)
 #' @param uncertainty What type of parameter uncertainty to report: "SE" (standard ML standard errors), "MLR" (robust standard errors and robust fit), "CI" (profile likelihood confidence intervals), or "none" (none).
+#' @param collate Control collating tables across multiple `umxCompare()` calls: `"auto"` (default; append automatically if a collation store is active), `"init"` (start a fresh store; if models are supplied, also compare and append them), `"show"` (print and return the collated table without clearing the store; if models are supplied, append them first), or `"off"` (drop the store and stop collating).
 #' @family Model Summary and Comparison
-#' @seealso - [umxSummary()], [umxRAM()], [umxCompare()], [umx_table_collate()]
+#' @seealso - [umxSummary()], [umxRAM()], [umxCompare()]
 #' @references <https://github.com/tbates/umx>
 #' @export
 #' @examples
@@ -114,6 +115,12 @@
 #' umxCompare(m1, c(m2, m3), compareWeightedAIC = TRUE)
 #' umxCompare(c(m1, m2), c(m2, m3), all = TRUE)
 #'
+#' # Collate multiple separate comparisons into one table
+#' umxCompare(m1, m2, collate = "init")
+#' umxCompare(m2, m3)
+#' umxCompare(collate = "show", report = "html")
+#' umxCompare(collate = "off")
+#'
 #' manifests = names(demoOneFactor)
 #' m1 = umxRAM("WLS", data = demoOneFactor, type = "DWLS",
 #' 	umxPath("G", to = manifests),
@@ -126,9 +133,26 @@
 #' umxCompare(m1, m2, report = "inline") # Add English-sentence descriptions
 #' umxCompare(m1, m2, report = "html") # Open table in browser
 #' }
-umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, report = c("markdown", "html", "inline"), compareWeightedAIC = FALSE, silent = FALSE, file = "tmp.html", uncertainty = c("none", "SE", "MLR", "CI")) {
+umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, report = c("markdown", "html", "inline"), compareWeightedAIC = FALSE, silent = FALSE, file = "tmp.html", uncertainty = c("none", "SE", "MLR", "CI"), collate = c("auto", "init", "show", "off")) {
 	report = match.arg(report)
 	uncertainty = match.arg(uncertainty)
+	collate = match.arg(collate)
+	showReport = report
+	if (collate == "show" && showReport == "inline") {
+		message("Polite note: collated tables support report = 'markdown' or 'html'. Using report = 'markdown'.")
+		showReport = "markdown"
+	}
+	if (is.null(base) && is.null(comparison)) {
+		if (collate == "init") {
+			return(xmu_collate_tables("init"))
+		}
+		if (collate == "show") {
+			return(xmu_collate_tables("show", report = showReport, digits = digits, file = file))
+		}
+		if (collate == "off") {
+			return(xmu_collate_tables("off"))
+		}
+	}
 	if(umx_is_MxModel(all)){
 		stop("Provide all comparison models as a c() (You provided a model as input to 'all', and I'm guessing that's a mistake)")
 	}
@@ -158,6 +182,10 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 			stop("Comparison model has not been run!")
 		}
 	}
+	if (collate == "show" && is.null(getOption("umx_table_collate"))) {
+		stop("No comparison table store is active. Start one with umxCompare(..., collate = 'init') before using collate = 'show'.")
+	}
+	effectiveSilent = silent || (collate == "show")
 
 	# A base list longer than one is the models themselves. xmu_is_wls()
 	# calls umx_is_MxModel(), which warns and returns FALSE on that list.
@@ -229,7 +257,7 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 
 		# TODO match the output as much as possible with what we do for ML (see further down)
 		# names(tablePub) = c("Model", "EP", "\u0394 Fit" , "\u0394 df" , "p", "AIC", "\u0394 AIC", "Compare with Model", "Fit units")
-		if (!silent) {
+		if (!effectiveSilent) {
 			umx_print(finalTable, digits = digits, zero.print = "0", caption = "Table of Model Comparisons", report = report)
 			units_str = summary(baseModels[[1]])$fitUnits
 			if (is.null(units_str) || length(units_str) == 0) {
@@ -259,8 +287,16 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 		if (length(constraintNotes) > 0) {
 			attr(finalTable, "constraintNotes") = constraintNotes
 		}
+		if (collate == "init") {
+			xmu_collate_tables("init")
+		} else if (collate == "off") {
+			xmu_collate_tables("off")
+		}
 		if (!is.null(getOption("umx_table_collate"))) {
-			umx_table_collate("add", table = finalTable, engine = "WLS")
+			xmu_collate_tables("add", table = finalTable, engine = "WLS")
+		}
+		if (collate == "show") {
+			return(xmu_collate_tables("show", report = showReport, digits = digits, file = file))
 		}
 		return(invisible(finalTable))
 	} else {
@@ -325,7 +361,7 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 				this, "(\u03C7\u00B2(", tablePub[i, "diffdf"], ") = ", round(tablePub[i, "diffFit"], 2), # \u03A7 = Chi \u00B2 = superscript 2
 				", p = ", tablePub[i, "p"], ": AIC = ", round(tablePub[i, "AIC"], digits), " change in AIC = ", round(tablePub[i, "deltaAIC"], digits), ")."
 				)
-				if(!silent){
+				if(!effectiveSilent){
 					cat(inlineMsg)
 				}
 			}
@@ -366,7 +402,7 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 	}
 	constraintNotes = xmu_compare_constraint_note(noteModels)
 
-	if(!silent){
+	if(!effectiveSilent){
 		umx_print(tablePub, digits = digits, zero.print = "0", caption = "Table of Model Comparisons", report = report)
 		if (anyWLS) {
 			units_val = unique(tablePub$`Fit units`[!is.na(tablePub$`Fit units`)])
@@ -400,7 +436,7 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 		}
 		whichBest = which.min(AIClist)
 		bestModel = modelList[[whichBest]]
-		if(!silent){
+		if(!effectiveSilent){
 			cat("The ", omxQuotes(bestModel$name), " model is the best fitting model according to AIC.\n")
 			cat(xmu_aic_weights_table(namez(modelList), AIClist), "\n", sep = "")
 		}
@@ -413,12 +449,20 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 	if (length(constraintNotes) > 0) {
 		attr(tablePub, "constraintNotes") = constraintNotes
 	}
+	if (collate == "init") {
+		xmu_collate_tables("init")
+	} else if (collate == "off") {
+		xmu_collate_tables("off")
+	}
 	if (!is.null(getOption("umx_table_collate"))) {
 		collateEngine = "ML"
 		if (uncertainty == "MLR") {
 			collateEngine = "MLR"
 		}
-		umx_table_collate("add", table = tablePub, engine = collateEngine)
+		xmu_collate_tables("add", table = tablePub, engine = collateEngine)
+	}
+	if (collate == "show") {
+		return(xmu_collate_tables("show", report = showReport, digits = digits, file = file))
 	}
 	invisible(tablePub)
 }
