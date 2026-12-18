@@ -23,7 +23,8 @@ umx_score_scale(
   verbose = FALSE,
   suffix = "",
   collate = c("auto", "init", "show", "off"),
-  report = c("markdown", "html")
+  report = c("markdown", "html"),
+  type = c("omega_t", "alpha", "omega_h", "all")
 )
 }
 \arguments{
@@ -64,6 +65,8 @@ umx_score_scale(
 \item{collate}{Control collating scale reliabilities across calls: \code{"auto"} (default; append automatically when \code{alpha = TRUE} and a store is active), \code{"init"} (start a fresh store; when \code{data} is supplied, also score the scale and append if \code{alpha = TRUE}), \code{"show"} (print and return the collated reliability table without clearing the store; must be called without \code{data}), or \code{"off"} (drop the store and stop collating).}
 
 \item{report}{Format for \code{collate = "show"}: \code{"markdown"} (default) or \code{"html"}.}
+
+\item{type}{Reliability type(s) to display when \code{collate = "show"}: defaults to \code{"omega_t"}; also accepts \code{"alpha"}, \code{"omega_h"}, a character vector of types (e.g. \code{c("omega_t", "alpha")}), or \code{"all"} (all stored rows).}
 }
 \value{
 \itemize{
@@ -99,7 +102,7 @@ data(bfi)
 # A1(R)+A2+A3+A4+A5 = (6+1)-2 +4+3+4+4 = 20
 tmpDF = bfi
 tmpDF = umx_score_scale(base = "A", name = "A", pos = 2:5, rev = 1, max = 6, data= tmpDF)
-tmpDF[1, namez(tmp, "A",ignore.case = FALSE)]
+tmpDF[1, namez(tmpDF, "A",ignore.case = FALSE)]
 #  A1 A2 A3 A4 A5  A
 #  2  4  3  4  4  20
 
@@ -134,16 +137,14 @@ tmpDF=umx_score_scale(base="A", pos=2:5, rev=1, max=6, data=tmpDF, alpha=TRUE)
 tmpDF = umx_score_scale(base="N", pos=1:5, max=6, data=tmpDF, alpha=TRUE, collate="init")
 tmpDF = umx_score_scale(base="E", pos=3:5, rev=1:2, max=6, data=tmpDF, alpha=TRUE)
 tmpDF = umx_score_scale(base="O", pos=c(1,3,4), rev=c(2,5), max=6, data=tmpDF, alpha=TRUE)
-umx_score_scale(collate="show", report="html")
+umx_score_scale(collate="show", report="html") # defaults to omega_t
+umx_score_scale(collate="show", type="all")    # show alpha and omega_t
 umx_score_scale(collate="off")
 
 # |scale   | reliability|type    |
 # |:-------|-----------:|:-------|
-# |N_score |        0.81|alpha   |
 # |N_score |        0.82|omega_t |
-# |E_score |        0.76|alpha   |
 # |E_score |        0.76|omega_t |
-# |O_score |        0.60|alpha   |
 # |O_score |        0.62|omega_t |
 
 }
@@ -209,7 +210,7 @@ bfi= umx_score_scale(name="As", base="As", pos=2:5, rev=1, mapStrings = mapStrin
 }
 }
 \seealso{
-\code{\link[=umx_strings2numeric]{umx_strings2numeric()}}
+\code{\link[=umx_strings2numeric]{umx_strings2numeric()}}, \code{\link[=xmu_collate_reliabilities]{xmu_collate_reliabilities()}}
 
 Other Data Functions:
 \code{\link[=noNAs]{noNAs()}},

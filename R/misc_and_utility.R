@@ -898,10 +898,11 @@ umx_score_scale_get_base_names <- function(names, excluding = NULL, twinSuffix =
 #' @param suffix (if dealing with, e.g. "_T1")
 #' @param collate Control collating scale reliabilities across calls: `"auto"` (default; append automatically when `alpha = TRUE` and a store is active), `"init"` (start a fresh store; when `data` is supplied, also score the scale and append if `alpha = TRUE`), `"show"` (print and return the collated reliability table without clearing the store; must be called without `data`), or `"off"` (drop the store and stop collating).
 #' @param report Format for `collate = "show"`: `"markdown"` (default) or `"html"`.
+#' @param type Reliability type(s) to display when `collate = "show"`: defaults to `"omega_t"`; also accepts `"alpha"`, `"omega_h"`, a character vector of types (e.g. `c("omega_t", "alpha")`), or `"all"` (all stored rows).
 #' @return - scores (or the collated reliability `data.frame` invisibly when called with `collate = "show"`, or `NULL` invisibly for bare `collate = "off"`).
 #' @export
 #' @family Data Functions
-#' @seealso	[umx_strings2numeric()]
+#' @seealso	[umx_strings2numeric()], [xmu_collate_reliabilities()]
 #' @references
 #' * Revelle, W. (2022) psych: Procedures for Personality and Psychological Research, Northwestern University, Evanston, Illinois, USA, <https://CRAN.R-project.org/package=psych> Version = 2.2.9.
 #' * McNeish, D. (2018). Thanks coefficient alpha, we'll take it from here. *Psychological Methods*, **23**, 412-433. \doi{10.1037/met0000144}.
@@ -918,7 +919,7 @@ umx_score_scale_get_base_names <- function(names, excluding = NULL, twinSuffix =
 #' # A1(R)+A2+A3+A4+A5 = (6+1)-2 +4+3+4+4 = 20
 #' tmpDF = bfi
 #' tmpDF = umx_score_scale(base = "A", name = "A", pos = 2:5, rev = 1, max = 6, data= tmpDF)
-#' tmpDF[1, namez(tmp, "A",ignore.case = FALSE)]
+#' tmpDF[1, namez(tmpDF, "A",ignore.case = FALSE)]
 #' #  A1 A2 A3 A4 A5  A
 #' #  2  4  3  4  4  20
 #'
@@ -953,16 +954,14 @@ umx_score_scale_get_base_names <- function(names, excluding = NULL, twinSuffix =
 #' tmpDF = umx_score_scale(base="N", pos=1:5, max=6, data=tmpDF, alpha=TRUE, collate="init")
 #' tmpDF = umx_score_scale(base="E", pos=3:5, rev=1:2, max=6, data=tmpDF, alpha=TRUE)
 #' tmpDF = umx_score_scale(base="O", pos=c(1,3,4), rev=c(2,5), max=6, data=tmpDF, alpha=TRUE)
-#' umx_score_scale(collate="show", report="html")
+#' umx_score_scale(collate="show", report="html") # defaults to omega_t
+#' umx_score_scale(collate="show", type="all")    # show alpha and omega_t
 #' umx_score_scale(collate="off")
 #'
 #' # |scale   | reliability|type    |
 #' # |:-------|-----------:|:-------|
-#' # |N_score |        0.81|alpha   |
 #' # |N_score |        0.82|omega_t |
-#' # |E_score |        0.76|alpha   |
 #' # |E_score |        0.76|omega_t |
-#' # |O_score |        0.60|alpha   |
 #' # |O_score |        0.62|omega_t |
 #'
 #' }
@@ -1020,7 +1019,7 @@ umx_score_scale_get_base_names <- function(names, excluding = NULL, twinSuffix =
 #' bfi$As5 = factor(bfi$A5, levels = 1:6, labels = mapStrings)
 #' bfi= umx_score_scale(name="A" , base="A" , pos=2:5, rev=1, max=6, data = bfi)
 #' bfi= umx_score_scale(name="As", base="As", pos=2:5, rev=1, mapStrings = mapStrings, data= bfi)
-umx_score_scale <- function(base= NULL, pos = NULL, rev = NULL, min= 1, max = NULL, data= NULL, score = c("total", "proportionCorrect", "errors", "mean", "max", "factor"), name = NULL, na.rm=TRUE, minManifests = NA, alpha = FALSE, mapStrings= NULL,  correctAnswer = NULL, omegaNfactors = 1, digits = 2, verbose = FALSE, suffix = "", collate = c("auto", "init", "show", "off"), report = c("markdown", "html")) {
+umx_score_scale <- function(base= NULL, pos = NULL, rev = NULL, min= 1, max = NULL, data= NULL, score = c("total", "proportionCorrect", "errors", "mean", "max", "factor"), name = NULL, na.rm=TRUE, minManifests = NA, alpha = FALSE, mapStrings= NULL,  correctAnswer = NULL, omegaNfactors = 1, digits = 2, verbose = FALSE, suffix = "", collate = c("auto", "init", "show", "off"), report = c("markdown", "html"), type = c("omega_t", "alpha", "omega_h", "all")) {
 	score = match.arg(score)
 	collate = match.arg(collate)
 	report = match.arg(report)
@@ -1028,7 +1027,20 @@ umx_score_scale <- function(base= NULL, pos = NULL, rev = NULL, min= 1, max = NU
 		if (!is.null(data)) {
 			stop("polite note: compute this scale's reliability, THEN call umx_score_scale(collate = \"show\")")
 		}
-		return(xmu_collate_reliabilities("show", report = report, digits = digits))
+		if (missing(type)) {
+			type = "omega_t"
+		}
+		if (is.null(type) || identical(type, "all")) {
+			return(xmu_collate_reliabilities("show", report = report, digits = digits))
+		}
+		if (!is.character(type) || length(type) < 1L || any(is.na(type)) || any(!nzchar(type))) {
+			stop("When collate = 'show', type must be one or more of 'omega_t', 'alpha', 'omega_h', or 'all'.")
+		}
+		if ("all" %in% type) {
+			return(xmu_collate_reliabilities("show", report = report, digits = digits))
+		}
+		type = match.arg(type, choices = c("omega_t", "alpha", "omega_h"), several.ok = TRUE)
+		return(xmu_collate_reliabilities("show", type = type, report = report, digits = digits))
 	}
 	if (is.null(data)) {
 		if (collate == "init") {

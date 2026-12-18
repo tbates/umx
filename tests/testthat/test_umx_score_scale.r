@@ -99,10 +99,21 @@ test_that("umx_score_scale collate and internal xmu_collate_reliabilities accumu
 	tmp = umx_score_scale("A", pos = 2:5, rev = 1, max = 6, data = bfi, name = "A", alpha = TRUE, collate = "init")
 	expect_true("A" %in% names(tmp))
 	tmp = umx_score_scale("E", pos = 3:5, rev = 1:2, max = 6, data = tmp, name = "E", alpha = TRUE)
-	shown = umx_score_scale(collate = "show")
+	# collate = "show" defaults to type = "omega_t"
+	shownDefault = umx_score_scale(collate = "show")
+	expect_equal(nrow(shownDefault), 2)
+	expect_equal(sort(unique(shownDefault$scale)), c("A", "E"))
+	expect_equal(unique(shownDefault$type), "omega_t")
+	# type = "all" shows all stored reliability types; multi-type vectors and type = "alpha" filter cleanly
+	shown = umx_score_scale(collate = "show", type = "all")
 	expect_equal(nrow(shown), 4)
 	expect_equal(sort(unique(shown$scale)), c("A", "E"))
 	expect_equal(sort(unique(shown$type)), c("alpha", "omega_t"))
+	expect_equal(nrow(umx_score_scale(collate = "show", type = "alpha")), 2)
+	expect_equal(unique(umx_score_scale(collate = "show", type = "alpha")$type), "alpha")
+	expect_equal(nrow(umx_score_scale(collate = "show", type = c("alpha", "omega_t"))), 4)
+	expect_error(umx_score_scale(collate = "show", type = "bogus"))
+	expect_error(umx_score_scale(collate = "show", type = 5))
 
 	# passing data + collate = "show" errors to protect the data frame from being overwritten
 	expect_error(
@@ -110,7 +121,7 @@ test_that("umx_score_scale collate and internal xmu_collate_reliabilities accumu
 		"compute this scale's reliability, THEN call umx_score_scale"
 	)
 	# show is non-destructive
-	expect_equal(nrow(umx_score_scale(collate = "show")), 4)
+	expect_equal(nrow(umx_score_scale(collate = "show", type = "all")), 4)
 
 	# stored values match independent computation from the same scored items
 	dfA = bfi[, paste0("A", 1:5)]
@@ -128,13 +139,14 @@ test_that("umx_score_scale collate and internal xmu_collate_reliabilities accumu
 
 	# re-scoring the same scale replaces its rows instead of duplicating them
 	tmp = umx_score_scale("A", pos = 2:5, rev = 1, max = 6, data = bfi, name = "A", alpha = TRUE)
-	shown = umx_score_scale(collate = "show")
+	shown = umx_score_scale(collate = "show", type = "all")
 	expect_equal(nrow(shown), 4)
 
 	# omega_h is stored when more than one omega factor is requested
 	tmp = umx_score_scale("O", pos = c(1, 3, 4), rev = c(2, 5), max = 6, data = bfi, name = "O", alpha = TRUE, omegaNfactors = 2)
-	shown = umx_score_scale(collate = "show")
+	shown = umx_score_scale(collate = "show", type = "all")
 	expect_equal(nrow(shown), 7)
+	expect_equal(nrow(umx_score_scale(collate = "show", type = "omega_h")), 1)
 	expect_equal(sort(shown[shown$scale == "O", "type"]), c("alpha", "omega_h", "omega_t"))
 	dfO = bfi[, paste0("O", 1:5)]
 	dfO$O2 = 7 - dfO$O2
@@ -159,8 +171,8 @@ test_that("umx_score_scale collate and internal xmu_collate_reliabilities accumu
 	alphaVal = alphaOnly[alphaOnly$scale == "A", "reliability"]
 	lowRes = format(round(alphaVal, 1))
 	highRes = format(round(alphaVal, 4))
-	oneDigit = capture.output(umx_score_scale(collate = "show", digits = 1))
-	fourDigit = capture.output(umx_score_scale(collate = "show", digits = 4))
+	oneDigit = capture.output(umx_score_scale(collate = "show", type = "alpha", digits = 1))
+	fourDigit = capture.output(umx_score_scale(collate = "show", type = "alpha", digits = 4))
 	expect_true(any(grepl(lowRes, oneDigit, fixed = TRUE)))
 	expect_false(any(grepl(highRes, oneDigit, fixed = TRUE)))
 	expect_true(any(grepl(highRes, fourDigit, fixed = TRUE)))
@@ -176,7 +188,8 @@ test_that("umx_score_scale collate and internal xmu_collate_reliabilities accumu
 	expect_equal(umx:::xmu_collate_reliabilities("print"), shown)
 	umx:::xmu_collate_reliabilities("init")
 	expect_equal(nrow(getOption("umx_scale_reliabilities")), 0)
-	expect_message(umx_score_scale(collate = "show"), "No scale reliabilities stored")
+	expect_message(umx_score_scale(collate = "show", type = "all"), "No scale reliabilities stored")
+	expect_message(umx_score_scale(collate = "show"), "No scale reliabilities stored yet")
 
 	# collate = "init" with alpha = FALSE does not blow up and emits a polite note without forcing alpha on
 	expect_message(
@@ -206,7 +219,7 @@ test_that("umx_score_scale collate and internal xmu_collate_reliabilities accumu
 	expect_null(getOption("umx_scale_reliabilities"))
 	tmp = umx_score_scale("A", pos = 2:5, rev = 1, max = 6, data = bfi, name = "A", alpha = TRUE)
 	expect_null(getOption("umx_scale_reliabilities"))
-	expect_message(umx_score_scale(collate = "show"), "No scale reliabilities stored")
+	expect_message(umx_score_scale(collate = "show", type = "all"), "No scale reliabilities stored")
 
 	umx_score_scale(collate = "init")
 	tmpOff = umx_score_scale("A", pos = 2:5, rev = 1, max = 6, data = bfi, name = "A", alpha = TRUE, collate = "off")

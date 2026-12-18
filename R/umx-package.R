@@ -129,6 +129,7 @@ utils::globalVariables(c(
 	 'psi_c',
 	 'psi_e',
 	 'filter',
+	 'cholCov',
 	 'Ts_',
 	 'K',
 	 'CovMZ_',

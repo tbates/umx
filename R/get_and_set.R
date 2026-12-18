@@ -163,7 +163,7 @@ xmu_collate_reliabilities <- function(action = c("show", "init", "add", "print",
 		invisible(relTable)
 	} else {
 		report = match.arg(report)
-		if (missing(type)) {
+		if (missing(type) || identical(type, "all")) {
 			type = NULL # show all rows
 		}
 		if (!is.null(type)) {
@@ -173,16 +173,16 @@ xmu_collate_reliabilities <- function(action = c("show", "init", "add", "print",
 		}
 		relTable = getOption("umx_scale_reliabilities")
 		storeActive = !is.null(relTable)
+		storeHadRows = storeActive && nrow(relTable) > 0L
 		if (storeActive && !is.null(type)) {
 			relTable = relTable[relTable$type %in% type, , drop = FALSE]
+			rownames(relTable) = NULL
 		}
 		if (!storeActive || nrow(relTable) == 0L) {
-			if (is.null(type)) {
-				if (!storeActive) {
-					message("No scale reliabilities stored: call umx_score_scale(..., alpha = TRUE, collate = 'init'), then umx_score_scale(collate = 'show').")
-				} else {
-					message("No scale reliabilities stored yet: score scales with alpha = TRUE, then call umx_score_scale(collate = 'show').")
-				}
+			if (!storeActive) {
+				message("No scale reliabilities stored: call umx_score_scale(..., alpha = TRUE, collate = 'init'), then umx_score_scale(collate = 'show').")
+			} else if (!storeHadRows) {
+				message("No scale reliabilities stored yet: score scales with alpha = TRUE, then call umx_score_scale(collate = 'show').")
 			} else {
 				message("No stored reliabilities of type ", paste(sQuote(type), collapse = ", "), ".")
 			}
