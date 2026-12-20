@@ -2562,6 +2562,11 @@ xmu_dot_maker <- function(model, file, digraph, strip_zero= TRUE){
 			file = NA
 		}
 	}
+	# Route native OmniGraffle output before legacy dot-dropping strip_zero regex
+	if (!is.na(file) && identical(umx_set_plot_format(silent = TRUE), "graffle")) {
+		res = xmu_graffle_maker(model = model, file = file, digraph = digraph, strip_zero = strip_zero)
+		return(invisible(res$file))
+	}
 	if(strip_zero){
 		# strip leading "0." (pad "@0.5" to "@50")
 		# a1 -> ht1 [label = "@-0.92"];

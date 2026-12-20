@@ -67,8 +67,11 @@ umx_set_plot_file_suffix <- function(umx.plot.suffix = NULL, silent = FALSE) {
 
 #' Set output format of plots (structural diagrams) in umx
 #'
-#' Set output format of plots (default = "[DiagrammeR::DiagrammeR()]", alternatives are graphviz, svg, png, pdf). If you call this with no
+#' Set output format of plots (default = "[DiagrammeR::DiagrammeR()]", alternatives are graphviz, svg, png, pdf, graffle). If you call this with no
 #' value, it will return the current setting. If you call it with TRUE, it toggles the setting.
+#'
+#' `"graffle"` writes a native OmniGraffle 7+ (`.graffle`) document with aligned rows,
+#' straight magnetic connectors, curved covariance arcs, and line-attached opaque-white labels.
 #'
 #' @param umx.plot.format format for plots (if empty, returns the current value of umx.plot.format). If "TRUE", then toggles
 #' @param silent If TRUE, no message will be printed.
@@ -84,13 +87,14 @@ umx_set_plot_file_suffix <- function(umx.plot.suffix = NULL, silent = FALSE) {
 #' umx_set_plot_format("DiagrammeR")
 #' umx_set_plot_format("png")
 #' umx_set_plot_format("pdf")
+#' umx_set_plot_format("graffle")
 #' umx_set_plot_format(old) # reinstate
 umx_set_plot_format <- function(umx.plot.format = NULL, silent = FALSE) {
 	if(is.null(umx.plot.format)) {
 		if(!silent){
 			message("Current format is ", 
 				omxQuotes(getOption("umx.plot.format")),
-				". Valid options are 'DiagrammeR', 'pdf', 'png', 'svg', or 'graphviz'. TRUE toggles between DiagrammeR and graphviz"
+				". Valid options are 'DiagrammeR', 'pdf', 'png', 'svg', 'graphviz', or 'graffle'. TRUE toggles between DiagrammeR and graphviz"
 			)
 		}
 		invisible(getOption("umx.plot.format"))
@@ -103,7 +107,7 @@ umx_set_plot_format <- function(umx.plot.format = NULL, silent = FALSE) {
 				umx.plot.format = "graphviz"
 			}
 		} else {
-			umx_check(umx.plot.format %in% c("DiagrammeR", "pdf", "png", 'svg', "graphviz"), "stop", "valid options are 'DiagrammeR', 'pdf', 'png', 'svg', 'graphviz'. TRUE toggles between DiagrammeR and graphviz)")
+			umx_check(umx.plot.format %in% c("DiagrammeR", "pdf", "png", 'svg', "graphviz", "graffle"), "stop", "valid options are 'DiagrammeR', 'pdf', 'png', 'svg', 'graphviz', 'graffle'. TRUE toggles between DiagrammeR and graphviz)")
 		}
 		options("umx.plot.format" = umx.plot.format)
 	}
