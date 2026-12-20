@@ -484,7 +484,7 @@ umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, d
 #' @param digits How many decimals to include in path loadings (defaults to 2)
 #' @param showFixed Whether to graph paths that are fixed but != 0 (default = TRUE)
 #' @param file The name of the dot file to write: NA = none; "name" = use the name of the model
-#' @param format = c("current", "graphviz", "DiagrammeR")
+#' @param format = c("current", "graphviz", "DiagrammeR", "graffle")
 #' @param SEstyle Deprecated. Please use `uncertainty` instead.
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param showCIs Whether to show intervals already stored on the model (default = TRUE). Intervals computed via `uncertainty` still show when this is FALSE.
@@ -524,7 +524,7 @@ umxDoC <- function(name = "DoC", var1Indicators, var2Indicators, mzData= NULL, d
 #' plot(a2b)
 #' 
 #' }
-umxPlotDoC <- function(x = NA, means = FALSE, std = FALSE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = FALSE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotDoC <- function(x = NA, means = FALSE, std = FALSE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR", "graffle"), SEstyle = FALSE, strip_zero = FALSE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	message("beta code")
 	# 1. draw latents
 	# 2. draw manifests,

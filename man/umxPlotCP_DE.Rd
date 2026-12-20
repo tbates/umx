@@ -12,7 +12,7 @@ umxPlotCP_DE(
   digits = 2,
   showFixed = TRUE,
   file = "name",
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -27,7 +27,7 @@ umxPlotCP_DE(
   digits = 2,
   showFixed = TRUE,
   file = "name",
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -48,7 +48,7 @@ umxPlotCP_DE(
 
 \item{file}{The name of the dot file to write (default = "name").}
 
-\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
+\item{format}{Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".}
 
 \item{SEstyle}{Deprecated: use \code{uncertainty = "SE"} instead.}
 

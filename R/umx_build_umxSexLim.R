@@ -654,7 +654,7 @@ umxSummary.MxModelSexLim <- umxSummarySexLim
 #' @param digits How many decimals to include in path loadings (defaults to 2)
 #' @param means Whether to show means paths (defaults to FALSE)
 #' @param std Whether to standardize the model (defaults to TRUE)
-#' @param format = c("current", "graphviz", "DiagrammeR") 
+#' @param format = c("current", "graphviz", "DiagrammeR", "graffle") 
 #' @param SEstyle Deprecated. Please use `uncertainty` instead.
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param showCIs Whether to show intervals already stored on the model (default = TRUE). Intervals computed via `uncertainty` still show when this is FALSE.
@@ -695,7 +695,7 @@ umxSummary.MxModelSexLim <- umxSummarySexLim
 #' plot(m1)
 #' # umxPlotSexLim(m1, means = TRUE) #full function name shows available options
 #' }
-umxPlotSexLim <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE,  format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotSexLim <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE,  format = c("current", "graphviz", "DiagrammeR", "graffle"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	format = match.arg(format)
 	model = x # Just to emphasize that x has to be a model 
 	umx_check_model(model, "MxModelSexLim", callingFn = "umxPlotSexLim")

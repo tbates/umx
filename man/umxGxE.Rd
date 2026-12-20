@@ -78,6 +78,35 @@ Paths are linear in the moderator \(M\): \(a_i = a + a_m M\) (and likewise for \
 Estimated main effects (\code{a}, \code{c}, \code{e}) and moderation slopes
 (\code{am}, \code{cm}, \code{em}) live on the \code{top} submodel.
 
+\strong{Means model for shared vs. discordant moderators:}
+When twin 1 and twin 2 always share the moderator (\code{M1 == M2} in both MZ and DZ
+pairs, e.g. family SES or twin age), the means model includes a shared intercept plus
+linear and quadratic effects of the moderator (\code{intercept}, \code{betaLin},
+\code{betaQuad}; 9 free parameters total, Purcell 2002).
+
+When twins can differ on the moderator (\code{M1 != M2} in either MZ or DZ pairs),
+\code{umxGxE} fits the extended univariate moderation model of van der Sluis, Posthuma,
+& Dolan (2012, Eqs. 6-9), regressing each twin's trait on both their own and their
+co-twin's moderator with \strong{separate} MZ and DZ intercepts and regression weights
+(\code{interceptMZ}, \code{betaSelfMZ}, \code{betaCoTwinMZ}, \code{interceptDZ},
+\code{betaSelfDZ}, \code{betaCoTwinDZ}; 12 free parameters total). Estimating separate
+MZ and DZ means parameters is required whenever either the moderator or the
+moderator-trait covariance is heritable; equating them across zygosity can inflate false
+positives on moderation paths. If the moderator is identical within one zygosity group
+only (for example, a genetic score with \code{M1 == M2} in MZ pairs and \code{M1 != M2}
+in DZ pairs), the collinear co-twin slope in the concordant group is fixed to 0 for
+identification (11 free parameters). Note that if the covariance between moderator and
+trait is itself moderated, use \code{\link[=umxGxEbiv]{umxGxEbiv()}} rather than the extended univariate model.
+To test whether MZ and DZ means parameters can be equated, equate their labels with
+\code{\link[=umxModify]{umxModify()}}.
+
+For binary dependent variables, the intercept (or \code{interceptMZ} when \code{M1 != M2})
+is fixed to 0 to identify the shared threshold, while the moderator slopes (and
+\code{interceptDZ} when \code{M1 != M2}) are freely estimated on the latent liability scale.
+Centering and scaling the moderator is recommended for binary outcomes because the variance
+constraint \code{V == 1} applies at \code{M = 0} and large unscaled \code{M^2} values can
+cause numerical ill-conditioning.
+
 The following figure shows the GxE model as a path diagram:
 
 \if{html}{\figure{GxE.png}{options: style="width: 50\%;" alt="Figure: GxE.png"}}
@@ -176,9 +205,11 @@ attr(df2, "truth")[c("am", "em")]
 }
 \references{
 Purcell, S. (2002). Variance components models for gene-environment interaction in twin analysis. \emph{Twin Research}, \strong{6}, 554-571. \doi{10.1375/twin.5.6.554}
+
+van der Sluis, S., Posthuma, D., & Dolan, C. V. (2012). A note on false positives and power in G x E modelling of twin data. \emph{Behavior Genetics}, \strong{42}, 170-186. \doi{10.1007/s10519-011-9480-3}
 }
 \seealso{
-\code{\link[=umx_make_GxE_data]{umx_make_GxE_data()}}, \code{\link[=umxGxE_window]{umxGxE_window()}}, \code{\link[=umxReduce]{umxReduce()}}, \code{\link[=umxSummary]{umxSummary()}}
+\code{\link[=umxGxEbiv]{umxGxEbiv()}}, \code{\link[=umx_make_GxE_data]{umx_make_GxE_data()}}, \code{\link[=umxGxE_window]{umxGxE_window()}}, \code{\link[=umxReduce]{umxReduce()}}, \code{\link[=umxSummary]{umxSummary()}}
 
 Other Twin Modeling Functions:
 \code{\link[=power.ACE.test]{power.ACE.test()}},

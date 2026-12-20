@@ -4,7 +4,13 @@
 \alias{xmu_gaussian_em_fiml}
 \title{Internal: compute Gaussian FIML MLE moments (mean, covariance) via EM}
 \usage{
-xmu_gaussian_em_fiml(xMat, tol = 1e-08, maxIter = 500)
+xmu_gaussian_em_fiml(
+  xMat,
+  tol = 1e-08,
+  maxIter = 500,
+  initMean = NULL,
+  initCov = NULL
+)
 }
 \arguments{
 \item{xMat}{Numeric matrix (rows = observations, cols = variables).}
@@ -12,6 +18,10 @@ xmu_gaussian_em_fiml(xMat, tol = 1e-08, maxIter = 500)
 \item{tol}{Convergence tolerance on max absolute change in mean/covariance.}
 
 \item{maxIter}{Maximum EM iterations.}
+
+\item{initMean}{Optional warm-start mean vector.}
+
+\item{initCov}{Optional warm-start covariance matrix.}
 }
 \value{
 A list with elements \code{means}, \code{cov}, \code{nEff}, \code{converged}, \code{iterations}.

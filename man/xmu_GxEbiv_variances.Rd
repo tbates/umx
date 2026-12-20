@@ -12,9 +12,9 @@ xmu_GxEbiv_variances(model, moderatorValues)
 \item{moderatorValues}{Moderator values at which to compute variances.}
 }
 \value{
-A list with \code{raw} (Va, Vc, Ve, Vt columns) and \code{std} matrices.
+A list with \code{raw} (Va, Vc or Vd, Ve, Vt columns) and \code{std} matrices.
 }
 \description{
-Computes raw and standardized A, C, E variance of the trait at each
+Computes raw and standardized A, C (or D), E variance of the trait at each
 moderator value from the model's path estimates.
 }

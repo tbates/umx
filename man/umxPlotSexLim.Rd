@@ -11,7 +11,7 @@ umxPlotSexLim(
   digits = 2,
   means = FALSE,
   std = TRUE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -30,7 +30,7 @@ umxPlotSexLim(
 
 \item{std}{Whether to standardize the model (defaults to TRUE)}
 
-\item{format}{= c("current", "graphviz", "DiagrammeR")}
+\item{format}{= c("current", "graphviz", "DiagrammeR", "graffle")}
 
 \item{SEstyle}{Deprecated. Please use \code{uncertainty} instead.}
 

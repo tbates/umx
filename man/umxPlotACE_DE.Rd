@@ -13,7 +13,7 @@ umxPlotACE_DE(
   std = TRUE,
   strip_zero = TRUE,
   showFixed = FALSE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   ...
 )
 
@@ -25,7 +25,7 @@ umxPlotACE_DE(
   std = TRUE,
   strip_zero = TRUE,
   showFixed = FALSE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   ...
 )
 }
@@ -44,7 +44,7 @@ umxPlotACE_DE(
 
 \item{showFixed}{Whether to draw fixed parameters (default = FALSE).}
 
-\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
+\item{format}{Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".}
 
 \item{...}{Additional (optional) parameters passed to \code{xmu_dot_maker()}.}
 }

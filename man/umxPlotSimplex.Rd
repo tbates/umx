@@ -11,7 +11,7 @@ umxPlotSimplex(
   digits = 2,
   means = FALSE,
   std = TRUE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   strip_zero = TRUE,
   ...
 )
@@ -27,7 +27,7 @@ umxPlotSimplex(
 
 \item{std}{Whether to standardize the model (defaults to TRUE)}
 
-\item{format}{= c("current", "graphviz", "DiagrammeR")}
+\item{format}{= c("current", "graphviz", "DiagrammeR", "graffle")}
 
 \item{strip_zero}{Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)}
 

@@ -12,7 +12,7 @@ umxPlotIP_DE(
   means = FALSE,
   std = TRUE,
   showFixed = TRUE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -27,7 +27,7 @@ umxPlotIP_DE(
   means = FALSE,
   std = TRUE,
   showFixed = TRUE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -48,7 +48,7 @@ umxPlotIP_DE(
 
 \item{showFixed}{Whether to draw fixed parameters (default = TRUE).}
 
-\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
+\item{format}{Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".}
 
 \item{SEstyle}{Deprecated: use \code{uncertainty = "SE"} instead.}
 

@@ -12,7 +12,7 @@ umxPlotCP(
   digits = 2,
   showFixed = TRUE,
   file = "name",
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -33,7 +33,7 @@ umxPlotCP(
 
 \item{file}{The name of the dot file to write: NA = none; "name" = use the name of the model}
 
-\item{format}{= c("current", "graphviz", "DiagrammeR")}
+\item{format}{= c("current", "graphviz", "DiagrammeR", "graffle")}
 
 \item{SEstyle}{Deprecated. Please use \code{uncertainty} instead.}
 

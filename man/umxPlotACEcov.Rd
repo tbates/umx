@@ -12,7 +12,7 @@ umxPlotACEcov(
   means = FALSE,
   std = TRUE,
   strip_zero = TRUE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   ...
 )
 }
@@ -29,7 +29,7 @@ umxPlotACEcov(
 
 \item{strip_zero}{Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)}
 
-\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
+\item{format}{Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".}
 
 \item{...}{Additional (optional) parameters}
 }

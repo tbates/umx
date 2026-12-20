@@ -11,38 +11,44 @@ umxGxEbiv(
   dzData,
   mzData,
   sep = NULL,
-  lboundACE = 0,
+  lboundACE = NA,
   lboundM = NA,
   dropMissingDef = FALSE,
+  dzAr = 0.5,
+  dzCr = 1,
   autoRun = getOption("umx_auto_run"),
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL
 )
 }
 \arguments{
-\item{name}{The name of the model (defaults to "GxEbiv")}
+\item{name}{The name of the model (defaults to \code{"GxEbiv"}, or \code{"GxEbiv_ADE"} when \code{dzCr = 0.25}).}
 
-\item{selDVs}{The dependent variable (e.g. IQ)}
+\item{selDVs}{The dependent variable (e.g. \code{"wt"}).}
 
-\item{selDefs}{The definition variable (e.g. socioeconomic status)}
+\item{selDefs}{The definition variable / moderator (e.g. \code{"ht"}).}
 
-\item{dzData}{The DZ dataframe containing the Twin 1 and Twin 2 DV and moderator (4 columns)}
+\item{dzData}{The DZ dataframe containing the Twin 1 and Twin 2 DV and moderator (4 columns).}
 
-\item{mzData}{The MZ dataframe containing the Twin 1 and Twin 2 DV and moderator (4 columns)}
+\item{mzData}{The MZ dataframe containing the Twin 1 and Twin 2 DV and moderator (4 columns).}
 
-\item{sep}{Expand variable base names, i.e., "_T" makes var -> var_T1 and var_T2}
+\item{sep}{Expand variable base names, i.e., \code{"_T"} makes \code{var} -> \code{var_T1} and \code{var_T2}.}
 
-\item{lboundACE}{If !NA, then lbound the main effects at this value (default = 0)}
+\item{lboundACE}{If not \code{NA}, lower-bound the diagonal Cholesky main-effect paths (\code{a11..e22}) at this value (default = \code{NA}, matching \code{\link[=umxGxE]{umxGxE()}}; set to \code{0} if positive diagonal loadings are desired).}
 
-\item{lboundM}{If !NA, then lbound the moderators at this value (default = NA)}
+\item{lboundM}{If not \code{NA}, lower-bound the moderation beta paths (\code{aBeta1..eBeta2}) at this value (default = \code{NA}).}
 
-\item{dropMissingDef}{Whether to automatically drop missing def var rows for the user (gives a warning) default = FALSE}
+\item{dropMissingDef}{Whether to automatically drop rows with missing definition variables (gives a warning; default = \code{FALSE}).}
+
+\item{dzAr}{The DZ additive genetic correlation (default = \code{0.5}).}
+
+\item{dzCr}{The DZ shared-environment or dominance correlation (default = \code{1} for ACE; set to \code{0.25} for ADE).}
 
 \item{autoRun}{Whether to run the model (default), or just to create it and return without running.}
 
-\item{tryHard}{Default ('no') uses normal mxRun. "yes" uses mxTryHard. Other options: "ordinal", "search", "auto" (picks to suit the model)}
+\item{tryHard}{Default (\code{"no"}) uses normal \code{mxRun}. \code{"yes"} uses \code{mxTryHard}. Other options: \code{"ordinal"}, \code{"search"}, \code{"auto"} (picks to suit the model).}
 
-\item{optimizer}{Optionally set the optimizer (default NULL does nothing)}
+\item{optimizer}{Optionally set the optimizer (default \code{NULL} does nothing).}
 }
 \value{
 \itemize{
@@ -56,20 +62,54 @@ and environmental influences vary parametrically across levels of a measured env
 \details{
 Whereas univariate \code{\link[=umxGxE]{umxGxE()}} models assume the twins share the moderator,
 or have zero correlation on the moderator, \code{\link[=umxGxEbiv]{umxGxEbiv()}} allows testing moderation in
-cases where members of a twin pair differ on the moderator, (Purcell, 2002; van der Sluis et al., 2012).
+cases where members of a twin pair differ on the moderator (Purcell, 2002; van der Sluis et al., 2012).
 
 This is the same model we teach at Boulder.
 
 The following figure shows this bivariate GxE model as a path diagram (Twin 1 shown). Whereas
 the univariate model incorporates the moderator in the means model, the bivariate model incorporates
-the moderator as a first class variable, with its own ACE structure, shared pathways to the trait of interest,
-and the ability to moderate both specific and shared A, C, and E, influences on the trait of interest.
+the moderator as a first class variable, with its own ACE (or ADE) structure, shared pathways to the
+trait of interest, and the ability to moderate both specific and shared A, C (or D), and E influences
+on the trait of interest.
 
 \figure{GxEbiv.png}
 
-Twin 1 and twin 2 A, C, and E latent traits are connected in the standard fashion, with the
-covariance of the T1 and T2 latent genetic traits set to .5 for DZ and 1.0 for MZ pairs.
-For the sake of clarity, C, and E paths are omitted here. These mirror those for A.
+Twin 1 and twin 2 A, C (or D), and E latent traits are connected in the standard fashion, with the
+covariance of the T1 and T2 latent additive genetic traits set to \code{dzAr} (default 0.5) for DZ and
+1.0 for MZ pairs, and the second component set to \code{dzCr} (default 1.0 for shared environment C, or
+0.25 for genetic dominance D) for DZ and 1.0 for MZ pairs. For the sake of clarity, C (or D) and E
+paths are omitted in the diagram; these mirror those for A.
+
+\strong{Two-step GxE workflow (van der Sluis, Posthuma, & Dolan, 2012):}
+Use \code{umxGxEbiv()} first to test moderation on the moderator-trait cross-paths
+(\code{aBeta1}, \code{cBeta1}, \code{eBeta1}). When cross-path moderation is present, univariate GxE
+models suffer inflated false-positive rates on trait-specific moderation, whereas the
+bivariate model controls Type I error. Conversely, if cross-path moderation can be ruled out,
+an extended univariate moderation model (\code{\link[=umxGxE]{umxGxE()}}) provides substantially higher statistical
+power to detect moderation unique to the trait. For family-level moderators shared identically
+by both twins (\code{r(M1, M2) = 1}), the bivariate covariance matrix is singular and \code{\link[=umxGxE]{umxGxE()}}
+must be used instead.
+
+\strong{ADE moderation (\code{dzCr = 0.25}):}
+Setting \code{dzCr = 0.25} fits an ADE bivariate moderation model (auto-named \code{"GxEbiv_ADE"} when
+\code{name = "GxEbiv"}). Existing ACE models can also be switched dynamically via
+\code{umxModify(m1, "dzCr_r1c1", value = 0.25)}. Note two structural caveats for ADE moderation:
+(1) separating additive (\eqn{r_{DZ} = 0.5}) from dominant (\eqn{r_{DZ} = 0.25}) genetic
+moderation across four slopes (\code{aBeta1}, \code{aBeta2}, \code{cBeta1}, \code{cBeta2}) has low power and high
+collinearity, so prefer omnibus genetic-moderation tests (dropping A and D moderation betas
+together) before interpreting A vs. D moderation separately; and (2) the single \code{dzCr} value
+applies to both the moderator and the trait.
+
+\strong{Scaling, bounds, and boundary identifiability:}
+Always center and scale the moderator and trait (e.g., via \code{\link[=umx_scale_wide_twin_data]{umx_scale_wide_twin_data()}}) before
+fitting; uncentered or extreme-scale moderators induce severe intercept-slope collinearity
+(\code{a21}/\code{a22} vs. \code{aBeta1}/\code{aBeta2}) and inflate Hessian condition numbers. By default,
+\code{lboundACE = NA} leaves Cholesky path loadings unbounded (matching \code{\link[=umxGxE]{umxGxE()}}): variances remain
+non-negative because paths are squared, while avoiding boundary-trap local minima when a
+moderated path crosses zero. If a moderator loading (\code{a11}, \code{c11}, or \code{e11}) drops to ~0, the
+corresponding common (\code{21}, \code{Beta1}) and unique (\code{22}, \code{Beta2}) paths on the trait are
+rotationally non-identified; fix the \code{21} and \code{Beta1} paths to 0 via \code{\link[=umxModify]{umxModify()}} before
+interpreting unique moderation.
 }
 \examples{
 require(umx)
@@ -83,6 +123,10 @@ dzData  = subset(df, zygosity \%in\%  c("DZFF", "DZMM", "DZOS"))
 \dontrun{
 m1 = umxGxEbiv(selDVs = selDVs, selDefs = selDefs, 
 	dzData = dzData, mzData = mzData, sep = "", dropMissingDef = TRUE)
+
+# Fit ADE bivariate moderation
+m1_ade = umxGxEbiv(selDVs = selDVs, selDefs = selDefs,
+	dzData = dzData, mzData = mzData, sep = "", dzCr = 0.25, dropMissingDef = TRUE)
 
 # Plot Moderation
 umxSummaryGxEbiv(m1)
@@ -105,7 +149,7 @@ power in G x E modelling of twin data. \emph{Behavior Genetics},
 }
 \seealso{
 \itemize{
-\item \code{\link[=plot]{plot()}}, \code{\link[=umxSummary]{umxSummary()}}
+\item \code{\link[=plot]{plot()}}, \code{\link[=umxSummary]{umxSummary()}}, \code{\link[=umxGxE]{umxGxE()}}
 }
 
 Other Twin Modeling Functions:

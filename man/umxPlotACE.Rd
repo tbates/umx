@@ -13,7 +13,7 @@ umxPlotACE(
   std = TRUE,
   strip_zero = TRUE,
   showFixed = FALSE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   showCIs = TRUE,
   uncertainty = c("none", "SE", "CI"),
   ...
@@ -34,7 +34,7 @@ umxPlotACE(
 
 \item{showFixed}{Whether too draw fixed parameters.}
 
-\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
+\item{format}{Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".}
 
 \item{showCIs}{Whether to draw a profile interval that has already been computed (default TRUE). Intervals are looked up on the standardized diagram. \code{std = FALSE} keeps the point estimate. Means stay point estimates. This does not compute intervals. Fresh intervals from \code{uncertainty} still show when this is FALSE.}
 

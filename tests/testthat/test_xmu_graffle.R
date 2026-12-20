@@ -207,3 +207,33 @@ test_that("BFS fallback handles multi-level latent chain cleanly", {
 	expect_true(lay$nodes$y[lay$nodes$id == "f2"] < lay$nodes$y[lay$nodes$id == "f3"])
 	expect_true(lay$nodes$y[lay$nodes$id == "f3"] < lay$nodes$y[lay$nodes$id == "y1"])
 })
+
+test_that("per-call format = 'graffle' is accepted by all plot functions and restores global format", {
+	plotFns = list(
+		plot.MxModel, umxPlotACE, umxPlotACEcov, umxPlotCP, umxPlotIP,
+		umxPlotACE_DE, umxPlotCP_DE, umxPlotIP_DE,
+		umxPlotACEv, umxPlotSexLim, umxPlotSimplex, umxPlotDoC
+	)
+	for (fn in plotFns) {
+		choices = eval(formals(fn)$format)
+		expect_true("graffle" %in% choices)
+	}
+
+	oldFmt = umx_set_plot_format(silent = TRUE)
+	on.exit(umx_set_plot_format(oldFmt), add = TRUE)
+	umx_set_plot_format("DiagrammeR")
+
+	data(demoOneFactor)
+	m1 = umxRAM("grafflePerCall", data = demoOneFactor, type = "cov",
+		umxPath("g", to = names(demoOneFactor)),
+		umxPath(var = names(demoOneFactor)),
+		umxPath(var = "g", fixedAt = 1.0),
+		autoRun = TRUE
+	)
+	outFile = tempfile(fileext = ".graffle")
+	on.exit(unlink(outFile), add = TRUE)
+
+	suppressMessages(plot(m1, format = "graffle", file = outFile))
+	expect_true(file.exists(outFile))
+	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
+})

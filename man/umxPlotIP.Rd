@@ -12,7 +12,7 @@ umxPlotIP(
   means = FALSE,
   std = TRUE,
   showFixed = TRUE,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   SEstyle = FALSE,
   strip_zero = TRUE,
   showCIs = TRUE,
@@ -33,7 +33,7 @@ umxPlotIP(
 
 \item{showFixed}{Whether to graph paths that are fixed but != 0 (default = TRUE)}
 
-\item{format}{= c("current", "graphviz", "DiagrammeR")}
+\item{format}{= c("current", "graphviz", "DiagrammeR", "graffle")}
 
 \item{SEstyle}{Deprecated. Please use \code{uncertainty} instead.}
 

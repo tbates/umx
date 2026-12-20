@@ -3,7 +3,7 @@
 \name{umxPlotGxEbiv}
 \alias{umxPlotGxEbiv}
 \alias{plot.MxModelGxEbiv}
-\title{Plot the results of a bivariate GxE test for moderation of ACE components.}
+\title{Plot the results of a bivariate GxE test for moderation of ACE or ADE components.}
 \usage{
 umxPlotGxEbiv(
   x,
@@ -32,7 +32,7 @@ see ?legend for alternatives like bottomright}
 None
 }
 \description{
-Plot GxEbiv results (bivariate environmental moderation of ACE components).
+Plot GxEbiv results (bivariate environmental moderation of ACE or ADE components).
 Options include plotting the raw and standardized graphs separately, or in a combined panel.
 You can also set the label for the x axis (xlab), and choose the location of the legend.
 }
@@ -49,7 +49,7 @@ m1 = umxGxEbiv(selDVs = selDVs, selDefs = selDefs,
 	dzData = dzData, mzData = mzData, sep = "", dropMissingDef = TRUE)
 # Plot Moderation
 plot(m1)
-umxPlotGxEbiv(m1, xlab = "wt", separateGraphs = TRUE, location = "topleft")
+umxPlotGxEbiv(m1, xlab = "ht", separateGraphs = TRUE, location = "topleft")
 }
 }
 \references{

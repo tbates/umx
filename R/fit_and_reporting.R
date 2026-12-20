@@ -3338,7 +3338,7 @@ plot.MxLISRELModel <- function(x = NA, std = FALSE, fixed = TRUE, means = TRUE, 
 #' @param min optional list of objects to group at the top of the plot. Default (NULL) chooses automatically.
 #' @param same optional list of objects to group at the same rank in the plot. Default (NULL) chooses automatically.
 #' @param max optional list of objects to group at the bottom of the plot. Default (NULL) chooses automatically.
-#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param format Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".
 #' @param showNote Whether to show the one-line pointer to the concrete plotting function (default = TRUE). Set FALSE automatically on recursion into submodels.
 #' @param ... Optional parameters
 #' @export
@@ -3376,7 +3376,7 @@ plot.MxLISRELModel <- function(x = NA, std = FALSE, fixed = TRUE, means = TRUE, 
 #' plot(m1, means= FALSE, strip= TRUE, splines= "FALSE", max= "int")
 #' } # end dontrun
 #'
-plot.MxModel <- function(x = NA, std = FALSE, fixed = TRUE, means = TRUE, digits = 2, uncertainty = c("none", "SE", "MLR", "CI"), file = "name", labels = c("none", "labels", "both"), resid = c("circle", "line", "none"), strip_zero = FALSE, splines = c("TRUE", "FALSE", "compound", "ortho", "polyline"), min= NULL, same= NULL, max= NULL, format = c("current", "graphviz", "DiagrammeR"), showNote = TRUE, ...) {
+plot.MxModel <- function(x = NA, std = FALSE, fixed = TRUE, means = TRUE, digits = 2, uncertainty = c("none", "SE", "MLR", "CI"), file = "name", labels = c("none", "labels", "both"), resid = c("circle", "line", "none"), strip_zero = FALSE, splines = c("TRUE", "FALSE", "compound", "ortho", "polyline"), min= NULL, same= NULL, max= NULL, format = c("current", "graphviz", "DiagrammeR", "graffle"), showNote = TRUE, ...) {
 	if (!is.null(x$expectation) && class(x$expectation)[[1]] == "MxExpectationLISREL") {
 		return(plot.MxLISRELModel(x = x, std = std, fixed = fixed, means = means, digits = digits, file = file, labels = labels, resid = resid, strip_zero = strip_zero, splines = splines, min = min, same = same, max = max, uncertainty = uncertainty, ...))
 	}
@@ -3629,7 +3629,7 @@ plot.MxRAMModel <- plot.MxModel
 #' @param std Whether to standardize the model (default is TRUE)
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param showFixed Whether too draw fixed parameters.
-#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param format Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".
 #' @param showCIs Whether to draw a profile interval that has already been computed (default TRUE). Intervals are looked up on the standardized diagram. `std = FALSE` keeps the point estimate. Means stay point estimates. This does not compute intervals. Fresh intervals from `uncertainty` still show when this is FALSE.
 #' @param uncertainty What type of parameter uncertainty to show: "none" (default; intervals already stored on the model, nothing computed here), "SE" (delta-method standard errors, computed on the fly), or "CI" (intervals already stored on the model, nothing computed here).
 #' @param ... Additional (optional) parameters
@@ -3648,7 +3648,7 @@ plot.MxRAMModel <- plot.MxModel
 #' m1 = umxACE("plotACE example", selDVs = "bmi", dzData = dzData, mzData = mzData, sep = "")
 #' plot(m1, std = FALSE) # don't standardize
 #' }
-umxPlotACE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, showFixed = FALSE, format = c("current", "graphviz", "DiagrammeR"), showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotACE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, showFixed = FALSE, format = c("current", "graphviz", "DiagrammeR", "graffle"), showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	model = x # just to be clear that x is a model
 	format = match.arg(format)
 	uncertainty = match.arg(uncertainty)
@@ -3749,7 +3749,7 @@ plot.MxModelACE <- umxPlotACE
 #' @param means Whether to show means paths (default is FALSE). A non-ace label `name_rRcC` is drawn to `name_varC`, and the column index keeps every digit, so `expMean_r10c3` goes to `expMean_var3` and `expMean_r1c10` goes to `expMean_var10`.
 #' @param std Whether to standardize the model (default is TRUE)
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE) 
-#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param format Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".
 #' @param ... Additional (optional) parameters
 #' @return - optionally return the dot code
 #' @export
@@ -3775,7 +3775,7 @@ plot.MxModelACE <- umxPlotACE
 #' plot(m1)
 #' plot(m1, std = FALSE) # don't standardize
 #' }
-umxPlotACEcov <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, format = c("current", "graphviz", "DiagrammeR"), ...) {
+umxPlotACEcov <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, format = c("current", "graphviz", "DiagrammeR", "graffle"), ...) {
 	format = match.arg(format)
 	model = x # just to be clear that x is a model
 
@@ -4037,7 +4037,7 @@ plot.MxModelGxE <- umxPlotGxE
 #' @param SEstyle Deprecated. Please use `uncertainty` instead.
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param file The name of the dot file to write: NA = none; "name" = use the name of the model
-#' @param format = c("current", "graphviz", "DiagrammeR") 
+#' @param format = c("current", "graphviz", "DiagrammeR", "graffle") 
 #' @param showCIs Whether to show intervals already stored on the model (default = TRUE). Intervals are looked up on the standardized diagram: `std = FALSE` keeps point estimates. Intervals computed via `uncertainty` still show when this is FALSE.
 #' @param uncertainty What type of parameter uncertainty to show: "none" (default; intervals already stored on the model, nothing computed here), "SE" (delta-method standard errors, computed on the fly), or "CI" (intervals already stored on the model, nothing computed here).
 #' @param ... Optional additional parameters
@@ -4062,7 +4062,7 @@ plot.MxModelGxE <- umxPlotGxE
 #' umxPlotCP(m1)
 #' plot(m1) # No need to remember a special name: plot works fine!
 #' }
-umxPlotCP <- function(x = NA, means = FALSE, std = TRUE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotCP <- function(x = NA, means = FALSE, std = TRUE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR", "graffle"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	format = match.arg(format)
 	model  = x # just to emphasise that x has to be a model 
 	umx_check_model(model, "MxModelCP", callingFn = "umxPlotCP")
@@ -4185,7 +4185,7 @@ plot.MxModelCP <- umxPlotCP
 #' @param means Whether to show means paths (defaults to FALSE)
 #' @param std Whether to standardize the model (defaults to TRUE)
 #' @param showFixed Whether to graph paths that are fixed but != 0 (default = TRUE)
-#' @param format = c("current", "graphviz", "DiagrammeR")
+#' @param format = c("current", "graphviz", "DiagrammeR", "graffle")
 #' @param SEstyle Deprecated. Please use `uncertainty` instead.
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param showCIs Whether to show intervals already stored on the model (default = TRUE). Intervals are looked up on the standardized diagram: `std = FALSE` keeps point estimates. Intervals computed via `uncertainty` still show when this is FALSE.
@@ -4208,7 +4208,7 @@ plot.MxModelCP <- umxPlotCP
 #' plot(model)
 #' umxPlotIP(model, file = NA)
 #' }
-umxPlotIP <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, showFixed = TRUE, format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotIP <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, showFixed = TRUE, format = c("current", "graphviz", "DiagrammeR", "graffle"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	format = match.arg(format)
 	model = x # Just to emphasize that x has to be a model 
 	umx_check_model(model, "MxModelIP", callingFn = "umxPlotIP")

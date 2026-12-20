@@ -21,7 +21,7 @@
   min = NULL,
   same = NULL,
   max = NULL,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   showNote = TRUE,
   ...
 )
@@ -41,7 +41,7 @@
   min = NULL,
   same = NULL,
   max = NULL,
-  format = c("current", "graphviz", "DiagrammeR"),
+  format = c("current", "graphviz", "DiagrammeR", "graffle"),
   showNote = TRUE,
   ...
 )
@@ -75,7 +75,7 @@
 
 \item{max}{optional list of objects to group at the bottom of the plot. Default (NULL) chooses automatically.}
 
-\item{format}{Output format: "current" (default), "graphviz", or "DiagrammeR".}
+\item{format}{Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".}
 
 \item{showNote}{Whether to show the one-line pointer to the concrete plotting function (default = TRUE). Set FALSE automatically on recursion into submodels.}
 

@@ -1806,14 +1806,14 @@ xmu_de_release_binary_v1 <- function(model, vtotIndices) {
 #' @param std Whether to standardize the model (default is TRUE).
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE).
 #' @param showFixed Whether to draw fixed parameters (default = FALSE).
-#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param format Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".
 #' @param ... Additional (optional) parameters passed to `xmu_dot_maker()`.
 #' @return - optionally returns the dot code string.
 #' @export
 #' @family Plotting functions
 #' @seealso - [plot()], [umxSummary()], [umxACE_DE()]
 #' @references <https://github.com/tbates/umx>
-umxPlotACE_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, showFixed = FALSE, format = c("current", "graphviz", "DiagrammeR"), ...) {
+umxPlotACE_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, strip_zero = TRUE, showFixed = FALSE, format = c("current", "graphviz", "DiagrammeR", "graffle"), ...) {
 	format = match.arg(format)
 	model = x
 	if(std){ model = xmu_standardize_ACE(model) }
@@ -1918,7 +1918,7 @@ plot.MxModelACE_DE <- umxPlotACE_DE
 #' @param digits How many decimals to print (default = 2).
 #' @param showFixed Whether to draw fixed parameters (default = TRUE).
 #' @param file The name of the dot file to write (default = "name").
-#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param format Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".
 #' @param SEstyle Deprecated: use `uncertainty = "SE"` instead.
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE).
 #' @param showCIs Whether to show confidence intervals (default = TRUE).
@@ -1929,7 +1929,7 @@ plot.MxModelACE_DE <- umxPlotACE_DE
 #' @family Plotting functions
 #' @seealso - [plot()], [umxSummary()], [umxCP_DE()]
 #' @references <https://github.com/tbates/umx>
-umxPlotCP_DE <- function(x = NA, means = FALSE, std = TRUE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotCP_DE <- function(x = NA, means = FALSE, std = TRUE, digits = 2, showFixed = TRUE, file = "name", format = c("current", "graphviz", "DiagrammeR", "graffle"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	format = match.arg(format)
 	model  = x # just to emphasise that x has to be a model
 	umx_check_model(model, "MxModelCP_DE", callingFn = "umxPlotCP_DE")
@@ -2096,7 +2096,7 @@ plot.MxModelCP_DE <- umxPlotCP_DE
 #' @param means Whether to show means (default = FALSE).
 #' @param std Whether to standardize the model (default = TRUE).
 #' @param showFixed Whether to draw fixed parameters (default = TRUE).
-#' @param format Output format: "current" (default), "graphviz", or "DiagrammeR".
+#' @param format Output format: "current" (default), "graphviz", "DiagrammeR", or "graffle".
 #' @param SEstyle Deprecated: use `uncertainty = "SE"` instead.
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE).
 #' @param showCIs Whether to show confidence intervals (default = TRUE).
@@ -2107,7 +2107,7 @@ plot.MxModelCP_DE <- umxPlotCP_DE
 #' @family Plotting functions
 #' @seealso - [plot()], [umxSummary()], [umxIP_DE()]
 #' @references <https://github.com/tbates/umx>
-umxPlotIP_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, showFixed = TRUE, format = c("current", "graphviz", "DiagrammeR"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
+umxPlotIP_DE <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, showFixed = TRUE, format = c("current", "graphviz", "DiagrammeR", "graffle"), SEstyle = FALSE, strip_zero = TRUE, showCIs = TRUE, uncertainty = c("none", "SE", "CI"), ...) {
 	format = match.arg(format)
 	model = x # Just to emphasize that x has to be a model
 	umx_check_model(model, "MxModelIP_DE", callingFn = "umxPlotIP_DE")

@@ -440,7 +440,7 @@ umxSummary.MxModelSimplex <- umxSummarySimplex
 #' @param digits How many decimals to include in path loadings (defaults to 2)
 #' @param means Whether to show means paths (defaults to FALSE)
 #' @param std Whether to standardize the model (defaults to TRUE)
-#' @param format = c("current", "graphviz", "DiagrammeR")
+#' @param format = c("current", "graphviz", "DiagrammeR", "graffle")
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param ... Optional additional parameters
 #' @return - Optionally return the dot code
@@ -457,7 +457,7 @@ umxSummary.MxModelSimplex <- umxSummarySimplex
 #' m1 = umxSimplex(selDVs = selDVs, sep = "_T", dzData = dzData, mzData = mzData)
 #' # plot(m1)
 #' }
-umxPlotSimplex <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE,  format = c("current", "graphviz", "DiagrammeR"), strip_zero = TRUE, ...) {
+umxPlotSimplex <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE,  format = c("current", "graphviz", "DiagrammeR", "graffle"), strip_zero = TRUE, ...) {
 	# umxPlotSimplex walks across the known matrices to obviate problems with arbitrary names in label based approaches.
 	# 1. Could add dimnames() to A, C, E?
 	if(!inherits(x, "MxModelSimplex")){
