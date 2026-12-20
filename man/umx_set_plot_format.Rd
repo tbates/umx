@@ -17,8 +17,12 @@ umx_set_plot_format(umx.plot.format = NULL, silent = FALSE)
 }
 }
 \description{
-Set output format of plots (default = "\code{\link[DiagrammeR:DiagrammeR]{DiagrammeR::DiagrammeR()}}", alternatives are graphviz, svg, png, pdf). If you call this with no
+Set output format of plots (default = "\code{\link[DiagrammeR:DiagrammeR]{DiagrammeR::DiagrammeR()}}", alternatives are graphviz, svg, png, pdf, graffle). If you call this with no
 value, it will return the current setting. If you call it with TRUE, it toggles the setting.
+}
+\details{
+\code{"graffle"} writes a native OmniGraffle 7+ (\code{.graffle}) document with aligned rows,
+straight magnetic connectors, curved covariance arcs, and line-attached opaque-white labels.
 }
 \examples{
 library(umx)
@@ -28,6 +32,7 @@ umx_set_plot_format("graphviz")
 umx_set_plot_format("DiagrammeR")
 umx_set_plot_format("png")
 umx_set_plot_format("pdf")
+umx_set_plot_format("graffle")
 umx_set_plot_format(old) # reinstate
 }
 \references{

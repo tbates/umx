@@ -7594,10 +7594,12 @@ umx_make_raw_from_cov <- function(covMat, n, means = 0, varNames = NULL, empiric
 #' @param xMat Numeric matrix (rows = observations, cols = variables).
 #' @param tol Convergence tolerance on max absolute change in mean/covariance.
 #' @param maxIter Maximum EM iterations.
+#' @param initMean Optional warm-start mean vector.
+#' @param initCov Optional warm-start covariance matrix.
 #' @return A list with elements `means`, `cov`, `nEff`, `converged`, `iterations`.
 #' @keywords internal
 #' @family xmu internal not for end user
-xmu_gaussian_em_fiml <- function(xMat, tol = 1e-8, maxIter = 500) {
+xmu_gaussian_em_fiml <- function(xMat, tol = 1e-8, maxIter = 500, initMean = NULL, initCov = NULL) {
 	k = ncol(xMat)
 	varNames = colnames(xMat)
 	if (is.null(varNames)) {
@@ -7629,79 +7631,122 @@ xmu_gaussian_em_fiml <- function(xMat, tol = 1e-8, maxIter = 500) {
 	for (i in seq_len(nEff)) {
 		patKeys[i] = paste0(as.integer(missWork[i, ]), collapse = "")
 	}
-	uniquePats = unique(patKeys)
-	nPats = length(uniquePats)
-	patRows = vector("list", nPats)
+	splitIdx = split(seq_len(nEff), patKeys)
+	nPats = length(splitIdx)
 	patObs = vector("list", nPats)
 	patMis = vector("list", nPats)
 	for (p in seq_len(nPats)) {
-		idx = which(patKeys == uniquePats[p])
-		patRows[[p]] = idx
-		patObs[[p]] = which(!missWork[idx[1L], ])
-		patMis[[p]] = which(missWork[idx[1L], ])
+		r1 = splitIdx[[p]][1L]
+		patObs[[p]] = which(!missWork[r1, ])
+		patMis[[p]] = which(missWork[r1, ])
 	}
 
-	# Pairwise initialization with PD safeguard
-	mu = colMeans(xWork, na.rm = TRUE)
-	mu[!is.finite(mu)] = 0
-	sigma = stats::cov(xWork, use = "pairwise.complete.obs")
-	if (any(!is.finite(sigma))) {
-		diagVals = apply(xWork, 2L, stats::var, na.rm = TRUE)
-		diagVals[!is.finite(diagVals) | diagVals <= 0] = 1
-		sigma[!is.finite(sigma)] = 0
-		diag(sigma) = diagVals
+	ensurePD = function(M, eigFloor) {
+		R = tryCatch(chol(M), error = function(e) NULL)
+		if (!is.null(R)) {
+			return(list(M = M, R = R, clamped = FALSE))
+		}
+		ev = eigen(M, symmetric = TRUE)
+		vals = pmax(ev$values, eigFloor)
+		M2 = ev$vectors %*% (vals * t(ev$vectors))
+		M2 = 0.5 * (M2 + t(M2))
+		list(M = M2, R = chol(M2), clamped = TRUE)
 	}
-	sigma = 0.5 * (sigma + t(sigma))
-	eig = eigen(sigma, symmetric = TRUE)
-	if (min(eig$values) <= 1e-8) {
-		eigVals = pmax(eig$values, 1e-6)
-		sigma = eig$vectors %*% (eigVals * t(eig$vectors))
+
+	# Warm-start or pairwise initialization with PD safeguard
+	if (!is.null(initMean) && length(initMean) == k && all(is.finite(initMean))) {
+		mu = as.numeric(initMean)
+	} else {
+		mu = colMeans(xWork, na.rm = TRUE)
+		mu[!is.finite(mu)] = 0
+	}
+	if (!is.null(initCov) && is.matrix(initCov) && nrow(initCov) == k && ncol(initCov) == k && all(is.finite(initCov))) {
+		sigma = 0.5 * (initCov + t(initCov))
+	} else {
+		sigma = stats::cov(xWork, use = "pairwise.complete.obs")
+		if (any(!is.finite(sigma))) {
+			diagVals = apply(xWork, 2L, stats::var, na.rm = TRUE)
+			diagVals[!is.finite(diagVals) | diagVals <= 0] = 1
+			sigma[!is.finite(sigma)] = 0
+			diag(sigma) = diagVals
+		}
 		sigma = 0.5 * (sigma + t(sigma))
 	}
+	pdInit = ensurePD(sigma, 1e-6)
+	sigma = pdInit$M
+	cholSig = pdInit$R
 
+	xFull = xWork
 	converged = FALSE
 	iterUsed = 0L
+	bestDiff = Inf
+	stallCount = 0L
 	for (iter in seq_len(maxIter)) {
 		iterUsed = iter
-		sumX = numeric(k)
-		sumXX = matrix(0, nrow = k, ncol = k)
+		theta = chol2inv(cholSig)
+		sumCond = matrix(0, nrow = k, ncol = k)
 		for (p in seq_len(nPats)) {
-			idx = patRows[[p]]
-			obs = patObs[[p]]
 			mis = patMis[[p]]
-			m = length(idx)
-			xObs = xWork[idx, obs, drop = FALSE]
-			if (length(mis) == 0L) {
-				sumX = sumX + colSums(xObs)
-				sumXX = sumXX + crossprod(xObs)
-			} else {
-				sOO = sigma[obs, obs, drop = FALSE]
-				sMO = sigma[mis, obs, drop = FALSE]
-				sMM = sigma[mis, mis, drop = FALSE]
-				bMat = sMO %*% solve(sOO)
-				vCond = sMM - bMat %*% t(sMO)
-				xHat = matrix(0, nrow = m, ncol = k)
-				xHat[, obs] = xObs
-				xCentered = sweep(xObs, 2L, mu[obs], "-")
-				xHat[, mis] = sweep(xCentered %*% t(bMat), 2L, mu[mis], "+")
-				sumX = sumX + colSums(xHat)
-				sumXX = sumXX + crossprod(xHat)
-				sumXX[mis, mis] = sumXX[mis, mis] + m * vCond
+			nMis = length(mis)
+			if (nMis == 0L) {
+				next
 			}
+			idx = splitIdx[[p]]
+			obs = patObs[[p]]
+			m = length(idx)
+			nObs = length(obs)
+			# Schur-complement block inversion: invert the smaller of |M| or |O|
+			if (nMis <= nObs) {
+				if (nMis == 1L) {
+					vScalar = 1 / theta[mis, mis]
+					vCond = matrix(vScalar, nrow = 1L, ncol = 1L)
+					bMat = -vScalar * theta[mis, obs, drop = FALSE]
+				} else {
+					vCond = chol2inv(chol(theta[mis, mis, drop = FALSE]))
+					bMat = -vCond %*% theta[mis, obs, drop = FALSE]
+				}
+			} else {
+				invOO = if (nObs == 1L) {
+					matrix(1 / sigma[obs, obs], nrow = 1L, ncol = 1L)
+				} else {
+					chol2inv(chol(sigma[obs, obs, drop = FALSE]))
+				}
+				sMO = sigma[mis, obs, drop = FALSE]
+				bMat = sMO %*% invOO
+				vCond = sigma[mis, mis, drop = FALSE] - bMat %*% t(sMO)
+			}
+			if (m == 1L) {
+				dObs = xWork[idx, obs] - mu[obs]
+				xFull[idx, mis] = mu[mis] + drop(bMat %*% dObs)
+			} else {
+				xObs = xWork[idx, obs, drop = FALSE]
+				xCentered = sweep(xObs, 2L, mu[obs], "-")
+				xFull[idx, mis] = sweep(xCentered %*% t(bMat), 2L, mu[mis], "+")
+			}
+			sumCond[mis, mis] = sumCond[mis, mis] + m * vCond
 		}
-		muNew = sumX / nEff
-		sigmaNew = sumXX / nEff - tcrossprod(muNew)
+		muNew = colMeans(xFull)
+		xCentFull = sweep(xFull, 2L, muNew, "-")
+		sigmaNew = (crossprod(xCentFull) + sumCond) / nEff
 		sigmaNew = 0.5 * (sigmaNew + t(sigmaNew))
-		eigNew = eigen(sigmaNew, symmetric = TRUE)
-		if (min(eigNew$values) <= 1e-10) {
-			eigVals = pmax(eigNew$values, 1e-8)
-			sigmaNew = eigNew$vectors %*% (eigVals * t(eigNew$vectors))
-			sigmaNew = 0.5 * (sigmaNew + t(sigmaNew))
-		}
+		pdNew = ensurePD(sigmaNew, 1e-8)
+		sigmaNew = pdNew$M
+		cholSig = pdNew$R
 		diffMax = max(max(abs(muNew - mu)), max(abs(sigmaNew - sigma)))
 		mu = muNew
 		sigma = sigmaNew
 		if (diffMax < tol) {
+			converged = TRUE
+			break
+		}
+		# Stop cleanly if boundary eigenvalue clamping creates a small limit cycle
+		if (diffMax < bestDiff * (1 - 1e-3)) {
+			bestDiff = diffMax
+			stallCount = 0L
+		} else {
+			stallCount = stallCount + 1L
+		}
+		if (pdNew$clamped && stallCount >= 20L && diffMax < max(1e-5, tol * 100)) {
 			converged = TRUE
 			break
 		}
@@ -7735,22 +7780,47 @@ xmu_twin_saturated_moments <- function(groupDataList, selVars, nSib = 2L, equate
 		stop("Polite note: equateTwins = TRUE requires nSib = 2 and an even number of manifest variables.")
 	}
 	nVar = as.integer(k / nSib)
+	subNames = character(length(groupNames))
+	for (g in seq_along(groupNames)) {
+		cleanName = gsub("[^A-Za-z0-9_]", "_", groupNames[g])
+		if (!nzchar(cleanName) || grepl("^[0-9]", cleanName)) {
+			cleanName = paste0("G_", cleanName)
+		}
+		subNames[g] = cleanName
+	}
+	subNames = make.unique(subNames, sep = "_")
+	names(subNames) = groupNames
+
+	# For high-dimensional unrestricted saturated models (k > 16), per-group Gaussian EM
+	# computes the exact FIML MLE in milliseconds without allocating a multi-thousand-parameter Hessian.
+	useEmDirect = !equateTwins && (k > 16L)
+
 	submodels = vector("list", length(groupNames))
-	names(submodels) = groupNames
+	names(submodels) = unname(subNames)
+	emFits = vector("list", length(groupNames))
+	names(emFits) = groupNames
 
 	for (g in seq_along(groupNames)) {
 		gName = groupNames[g]
+		sName = subNames[g]
 		dfG = groupDataList[[gName]][, selVars, drop = FALSE]
-		startMeans = colMeans(dfG, na.rm = TRUE)
-		startMeans[!is.finite(startMeans)] = 0
-		startCov = stats::cov(dfG, use = "pairwise.complete.obs")
-		if (any(!is.finite(startCov))) {
-			diagVals = apply(dfG, 2L, stats::var, na.rm = TRUE)
-			diagVals[!is.finite(diagVals) | diagVals <= 0] = 1
-			startCov[!is.finite(startCov)] = 0
-			diag(startCov) = diagVals
+		if (useEmDirect) {
+			emRes = xmu_gaussian_em_fiml(as.matrix(dfG), tol = 1e-7, maxIter = 400L)
+			emFits[[gName]] = emRes
+			startMeans = emRes$means
+			startCov = emRes$cov
+		} else {
+			startMeans = colMeans(dfG, na.rm = TRUE)
+			startMeans[!is.finite(startMeans)] = 0
+			startCov = stats::cov(dfG, use = "pairwise.complete.obs")
+			if (any(!is.finite(startCov))) {
+				diagVals = apply(dfG, 2L, stats::var, na.rm = TRUE)
+				diagVals[!is.finite(diagVals) | diagVals <= 0] = 1
+				startCov[!is.finite(startCov)] = 0
+				diag(startCov) = diagVals
+			}
+			startCov = 0.5 * (startCov + t(startCov))
 		}
-		startCov = 0.5 * (startCov + t(startCov))
 
 		if (equateTwins) {
 			idx1 = seq_len(nVar)
@@ -7771,14 +7841,14 @@ xmu_twin_saturated_moments <- function(groupDataList, selVars, nSib = 2L, equate
 		}
 
 		if (equateTwins) {
-			meanLabels = c(paste0(gName, "_m_", seq_len(nVar)), paste0(gName, "_m_", seq_len(nVar)))
+			meanLabels = c(paste0(sName, "_m_", seq_len(nVar)), paste0(sName, "_m_", seq_len(nVar)))
 			covLabels = matrix("", nrow = k, ncol = k)
 			for (i in seq_len(nVar)) {
 				for (j in seq_len(nVar)) {
 					lo = min(i, j)
 					hi = max(i, j)
-					wLab = paste0(gName, "_w_", lo, "_", hi)
-					bLab = paste0(gName, "_b_", lo, "_", hi)
+					wLab = paste0(sName, "_w_", lo, "_", hi)
+					bLab = paste0(sName, "_b_", lo, "_", hi)
 					covLabels[i, j] = wLab
 					covLabels[nVar + i, nVar + j] = wLab
 					covLabels[i, nVar + j] = bLab
@@ -7788,7 +7858,7 @@ xmu_twin_saturated_moments <- function(groupDataList, selVars, nSib = 2L, equate
 			expMeanMat = OpenMx::mxMatrix(type = "Full", nrow = 1L, ncol = k, free = TRUE, values = startMeans, labels = meanLabels, dimnames = list(NULL, selVars), name = "expMean")
 			expCovMat = OpenMx::mxMatrix(type = "Symm", nrow = k, ncol = k, free = TRUE, values = startCov, labels = covLabels, dimnames = list(selVars, selVars), name = "expCov")
 			submodels[[g]] = OpenMx::mxModel(
-				gName,
+				sName,
 				expMeanMat,
 				expCovMat,
 				OpenMx::mxData(observed = dfG, type = "raw"),
@@ -7801,7 +7871,7 @@ xmu_twin_saturated_moments <- function(groupDataList, selVars, nSib = 2L, equate
 			cholMat = OpenMx::mxMatrix(type = "Lower", nrow = k, ncol = k, free = TRUE, values = cholStart, name = "cholCov")
 			expCovAlg = OpenMx::mxAlgebra(cholCov %*% t(cholCov), dimnames = list(selVars, selVars), name = "expCov")
 			submodels[[g]] = OpenMx::mxModel(
-				gName,
+				sName,
 				expMeanMat,
 				cholMat,
 				expCovAlg,
@@ -7812,35 +7882,40 @@ xmu_twin_saturated_moments <- function(groupDataList, selVars, nSib = 2L, equate
 		}
 	}
 
-	satModel = OpenMx::mxModel("Saturated", submodels, OpenMx::mxFitFunctionMultigroup(groupNames))
-	if (identical(tryHard, "no")) {
-		satModel = OpenMx::mxRun(satModel, silent = TRUE)
-	} else {
-		satModel = OpenMx::mxTryHard(satModel, extraTries = 5L, silent = TRUE)
+	satModel = OpenMx::mxModel("Saturated", submodels, OpenMx::mxFitFunctionMultigroup(unname(subNames)))
+	if (!useEmDirect) {
+		if (identical(tryHard, "no")) {
+			satModel = OpenMx::mxRun(satModel, silent = TRUE)
+		} else {
+			satModel = OpenMx::mxTryHard(satModel, extraTries = 5L, silent = TRUE)
+		}
 	}
 
 	groupOut = vector("list", length(groupNames))
 	names(groupOut) = groupNames
 	for (g in seq_along(groupNames)) {
 		gName = groupNames[g]
-		ex = OpenMx::mxGetExpected(satModel, c("covariance", "means"), subname = gName)
-		covMat = ex$covariance
-		covMat = 0.5 * (covMat + t(covMat))
-		dimnames(covMat) = list(selVars, selVars)
-		meanVec = as.numeric(ex$means)
-		names(meanVec) = selVars
+		sName = subNames[g]
+		dfG = groupDataList[[gName]][, selVars, drop = FALSE]
+		if (useEmDirect) {
+			meanVec = emFits[[gName]]$means
+			covMat = emFits[[gName]]$cov
+		} else {
+			ex = OpenMx::mxGetExpected(satModel, c("covariance", "means"), subname = sName)
+			covMat = ex$covariance
+			covMat = 0.5 * (covMat + t(covMat))
+			dimnames(covMat) = list(selVars, selVars)
+			meanVec = as.numeric(ex$means)
+			names(meanVec) = selVars
+			if (!equateTwins && !anyNA(dfG)) {
+				emExact = xmu_gaussian_em_fiml(as.matrix(dfG), tol = 1e-12, maxIter = 10L)
+				meanVec = emExact$means
+				covMat = emExact$cov
+			}
+		}
 		corMat = stats::cov2cor(covMat)
 		sdVec = sqrt(diag(covMat))
 		names(sdVec) = selVars
-		dfG = groupDataList[[gName]][, selVars, drop = FALSE]
-		if (!equateTwins && !anyNA(dfG)) {
-			emExact = xmu_gaussian_em_fiml(as.matrix(dfG), tol = 1e-12, maxIter = 10L)
-			meanVec = emExact$means
-			covMat = emExact$cov
-			corMat = stats::cov2cor(covMat)
-			sdVec = sqrt(diag(covMat))
-			names(sdVec) = selVars
-		}
 		obsInd = !is.na(dfG)
 		pairN = crossprod(obsInd)
 		dimnames(pairN) = list(selVars, selVars)
@@ -7855,7 +7930,7 @@ xmu_twin_saturated_moments <- function(groupDataList, selVars, nSib = 2L, equate
 		)
 	}
 
-	list(satModel = satModel, groups = groupOut)
+	list(satModel = satModel, groups = groupOut, submodelNames = subNames)
 }
 
 
@@ -7939,7 +8014,10 @@ xmu_match_fiml_moments <- function(targetMean, targetCov, missMask, seed = NULL,
 		}
 	}
 
-	emRes = xmu_gaussian_em_fiml(xMat, tol = min(1e-8, tol * 0.01), maxIter = 500L)
+	emTolUse = if (k > 16L) max(1e-6, tol * 0.1) else min(1e-8, tol * 0.01)
+	emMaxUse = if (k > 16L) 200L else 500L
+	maxOuterUse = if (k > 16L) min(maxIter, 15L) else maxIter
+	emRes = xmu_gaussian_em_fiml(xMat, tol = emTolUse, maxIter = emMaxUse, initMean = targetMean, initCov = targetCov)
 	curMean = emRes$means
 	curCov = emRes$cov
 	curErr = max(max(abs(curMean - targetMean)), max(abs(curCov - targetCov)))
@@ -7947,7 +8025,7 @@ xmu_match_fiml_moments <- function(targetMean, targetCov, missMask, seed = NULL,
 	iterUsed = 0L
 
 	if (!converged) {
-		for (iter in seq_len(maxIter)) {
+		for (iter in seq_len(maxOuterUse)) {
 			iterUsed = iter
 			xCand = xMat
 			for (p in seq_len(pCount)) {
@@ -7961,12 +8039,16 @@ xmu_match_fiml_moments <- function(targetMean, targetCov, missMask, seed = NULL,
 					lCur = chol(curCov[obs, obs, drop = FALSE])
 					lTgt = chol(targetCov[obs, obs, drop = FALSE])
 					transMat = backsolve(lCur, lTgt)
-					xCentered = sweep(xSub, 2L, curMean[obs], "-")
-					xCand[idx, obs] = sweep(xCentered %*% transMat, 2L, targetMean[obs], "+")
+					if (length(idx) == 1L) {
+						xCand[idx, obs] = targetMean[obs] + drop((xSub - curMean[obs]) %*% transMat)
+					} else {
+						xCentered = sweep(xSub, 2L, curMean[obs], "-")
+						xCand[idx, obs] = sweep(xCentered %*% transMat, 2L, targetMean[obs], "+")
+					}
 				}
 			}
 
-			emCand = xmu_gaussian_em_fiml(xCand, tol = min(1e-8, tol * 0.01), maxIter = 500L)
+			emCand = xmu_gaussian_em_fiml(xCand, tol = emTolUse, maxIter = emMaxUse, initMean = targetMean, initCov = targetCov)
 			candErr = max(max(abs(emCand$means - targetMean)), max(abs(emCand$cov - targetCov)))
 
 			# Damped fallback if full step overshoots
@@ -7977,7 +8059,7 @@ xmu_match_fiml_moments <- function(targetMean, targetCov, missMask, seed = NULL,
 					xDamp = xMat
 					obsMask = !missMask
 					xDamp[obsMask] = (1 - alpha) * xMat[obsMask] + alpha * xCand[obsMask]
-					emDamp = xmu_gaussian_em_fiml(xDamp, tol = min(1e-8, tol * 0.01), maxIter = 500L)
+					emDamp = xmu_gaussian_em_fiml(xDamp, tol = emTolUse, maxIter = emMaxUse, initMean = curMean, initCov = curCov)
 					dampErr = max(max(abs(emDamp$means - targetMean)), max(abs(emDamp$cov - targetCov)))
 					if (dampErr < curErr) {
 						xCand = xDamp
@@ -8174,26 +8256,175 @@ xmu_synthetic_privacy_audit <- function(realDataList, synthDataList, selVars, mi
 }
 
 
+# Internal helper: validate ResearchBox ID/passcode and build URLs + browser upload checklist
+xmu_researchbox_info <- function(researchboxID = NULL, researchboxPasscode = NULL, prefix = "synthetic_twin", outDir = NULL) {
+	cleanId = NULL
+	if (!is.null(researchboxID)) {
+		if (length(researchboxID) != 1L || is.na(researchboxID) || !(is.numeric(researchboxID) || is.character(researchboxID))) {
+			stop("Polite note: researchboxID must be a single positive integer or digit string (e.g., 1234 or \"1234\").")
+		}
+		if (is.numeric(researchboxID)) {
+			if (!is.finite(researchboxID) || researchboxID <= 0 || researchboxID != floor(researchboxID)) {
+				stop("Polite note: researchboxID must be a positive integer (e.g., 1234).")
+			}
+			cleanId = formatC(researchboxID, format = "f", digits = 0L)
+		} else {
+			rawStr = trimws(researchboxID)
+			rawStr = sub("^https?://(www\\.)?researchbox\\.org/", "", rawStr, ignore.case = TRUE)
+			rawStr = sub("^#", "", rawStr)
+			rawStr = sub("/+$", "", rawStr)
+			if (!grepl("^[0-9]+$", rawStr)) {
+				stop("Polite note: researchboxID must be a numeric ResearchBox ID (e.g., 1234, \"1234\", or \"https://researchbox.org/1234\").")
+			}
+			cleanId = rawStr
+		}
+	}
+
+	cleanPasscode = NULL
+	if (!is.null(researchboxPasscode)) {
+		if (!is.character(researchboxPasscode) || length(researchboxPasscode) != 1L || is.na(researchboxPasscode) || !nzchar(trimws(researchboxPasscode))) {
+			stop("Polite note: researchboxPasscode must be a single non-empty character string.")
+		}
+		cleanPasscode = trimws(researchboxPasscode)
+		if (is.null(cleanId)) {
+			warning("researchboxPasscode was supplied without researchboxID; peer-review URL cannot be constructed until researchboxID is set.")
+		}
+	}
+
+	boxUrl = if (!is.null(cleanId)) paste0("https://researchbox.org/", cleanId) else "https://researchbox.org/"
+	reviewUrl = if (!is.null(cleanId) && !is.null(cleanPasscode)) {
+		paste0("https://researchbox.org/", cleanId, "&PEER_REVIEW_passcode=", cleanPasscode)
+	} else {
+		NULL
+	}
+
+	uploadSteps = c(
+		"Note: ResearchBox provides a read/metadata API for archived boxes rather than a programmatic upload API, so box creation and file upload happen in the browser.",
+		paste0("1. Open ", boxUrl, " (or pass openBox = TRUE) and sign in via passwordless email link (shared with AsPredicted)."),
+		if (is.null(cleanId)) {
+			"2. Click CREATE to mint a new box and copy its numeric ID into your R script as researchboxID = <ID> (plus researchboxPasscode from the peer-review panel if submitting for masked review)."
+		} else {
+			paste0("2. Open ResearchBox #", cleanId, " (", boxUrl, "); keep researchboxID = ", cleanId, " saved near the top of your R script so future runs stamp the exact URL and can reopen the box with openBox = TRUE.")
+		},
+		paste0(
+			"3. Drag and drop the exported files into the box and assign ResearchBox Bingo Table tags: ",
+			"tag ", prefix, "_data.csv, ", prefix, "_<GROUP>_cov.csv/_cor.csv/_means.csv/_pairwiseN.csv, ",
+			prefix, "_missing_patterns.csv, and ", prefix, "_codebook.csv under Data (attaching ",
+			prefix, "_codebook.csv as the required variable codebook); tag ", prefix,
+			"_verify_cov.R and your analysis script under Code; tag ", prefix, "_README.md under Data or Materials."
+		),
+		"4. Review ResearchBox's automated PII scan (which flags phone numbers, Prolific IDs, and IP addresses in data and author names/emails in code) and confirm that no personal identifiers appear in your analysis scripts.",
+		paste0("5. Re-run umx_make_synthetic_twin_data(..., researchboxID = <ID>) once the box ID is assigned so ", prefix, "_README.md and ", prefix, "_manuscript_statement.txt include the final link, then paste $manuscriptText into your manuscript.")
+	)
+
+	list(
+		id = cleanId,
+		passcode = cleanPasscode,
+		url = boxUrl,
+		reviewUrl = reviewUrl,
+		hasUploadAPI = FALSE,
+		uploadSteps = uploadSteps
+	)
+}
+
+
+# Internal helper: format ready-to-paste manuscript Data Availability / Transparency and Openness text
+xmu_synthetic_manuscript_text <- function(combinedData, synthGroups, selVars, source, empirical, missing, equateTwins, swapTwins, digits, fidelityDf, privacyAudit, researchbox) {
+	groupNames = names(synthGroups)
+	groupParts = character(length(groupNames))
+	for (i in seq_along(groupNames)) {
+		gName = groupNames[i]
+		groupParts[i] = paste0(gName, " = ", nrow(synthGroups[[gName]]))
+	}
+	groupDesc = paste(groupParts, collapse = ", ")
+
+	sourceDesc = if (identical(source, "saturated")) {
+		if (isTRUE(equateTwins)) {
+			"twin-symmetric full-information maximum likelihood (FIML) saturated means and covariances"
+		} else {
+			"unrestricted per-group full-information maximum likelihood (FIML) saturated means and covariances"
+		}
+	} else {
+		"model-implied per-group means and covariances from the fitted structural model"
+	}
+
+	matchDesc = if (isTRUE(empirical)) {
+		"exact moment matching"
+	} else {
+		"stochastic parametric simulation via OpenMx::mxGenerateData()"
+	}
+
+	missDesc = if (identical(missing, "pattern")) {
+		"randomly permuted copies of the observed row-wise missingness masks"
+	} else {
+		"complete-data simulation without missingness"
+	}
+
+	roundClause = if (!is.null(digits)) paste0(", rounded to ", digits, " decimal places") else ""
+	swapClause = if (isTRUE(swapTwins)) ", with random twin-order swapping across half of synthetic pairs" else ""
+
+	maxMeanDiff = formatC(max(fidelityDf$maxMeanDiff, na.rm = TRUE), format = "g", digits = 3L)
+	maxCovDiff = formatC(max(fidelityDf$maxCovDiff, na.rm = TRUE), format = "g", digits = 3L)
+	maxCorDiff = formatC(max(fidelityDf$maxCorDiff, na.rm = TRUE), format = "g", digits = 3L)
+
+	minDcr = formatC(min(privacyAudit$summary$minDcrSynthToReal, na.rm = TRUE), format = "f", digits = 3L)
+	medDcrRatio = formatC(stats::median(privacyAudit$summary$dcrMedianRatio, na.rm = TRUE), format = "f", digits = 2L)
+
+	purposeSentence = if (identical(source, "saturated")) {
+		"Because synthesis targets the unrestricted FIML-saturated sufficient statistics rather than a single biometric specification, readers can reproduce the reported models and test competing structural hypotheses on the shared bundle."
+	} else {
+		"Because synthesis targets the fitted model's implied moments, this dataset reproduces the generating model directly (use source = \"saturated\" when archival testing of competing structural models is required)."
+	}
+
+	linkSentence = if (!is.null(researchbox$id) && !is.null(researchbox$reviewUrl)) {
+		paste0(
+			"The synthetic dataset, codebook, per-group FIML sufficient statistics (means, covariance and correlation matrices, and pairwise observation counts), missingness-pattern table, and standalone OpenMx verification script are archived at ResearchBox (",
+			researchbox$url, "; anonymized peer-review link: ", researchbox$reviewUrl, ")."
+		)
+	} else if (!is.null(researchbox$id)) {
+		paste0(
+			"The synthetic dataset, codebook, per-group FIML sufficient statistics (means, covariance and correlation matrices, and pairwise observation counts), missingness-pattern table, and standalone OpenMx verification script are archived at ResearchBox (",
+			researchbox$url, ")."
+		)
+	} else {
+		"The synthetic dataset, codebook, per-group FIML sufficient statistics (means, covariance and correlation matrices, and pairwise observation counts), missingness-pattern table, and standalone OpenMx verification script are archived at ResearchBox ([https://researchbox.org/<ID>])."
+	}
+
+	paste0(
+		"Data Availability and Transparency: Because twin registry confidentiality agreements prohibit sharing individual participant records, we share a fully synthetic parametric twin dataset alongside the exact per-group sufficient statistics. ",
+		"Synthetic data (", nrow(combinedData), " twin pairs: ", groupDesc, "; ", length(selVars), " manifest variables) were generated using umx::umx_make_synthetic_twin_data() in R (Bates, Maes, & Neale, 2019) from ",
+		sourceDesc, " using ", matchDesc, " under ", missDesc, roundClause, swapClause, ". ",
+		"No individual participant records are included; privacy auditing confirmed a minimum standardized Euclidean Distance to Closest Record (DCR) of ", minDcr,
+		" (median synthetic-to-real / real-to-real DCR ratio = ", medDcrRatio, "). ",
+		"Across groups, observed and synthetic FIML moments agreed within max |mean diff| = ", maxMeanDiff,
+		", max |cov diff| = ", maxCovDiff, ", and max |cor diff| = ", maxCorDiff, ". ",
+		purposeSentence, " ",
+		linkSentence
+	)
+}
+
+
 #' Generate a privacy-preserving parametric synthetic twin dataset and sufficient-statistics bundle
 #'
 #' @description
 #' Creates a parametric synthetic multi-group twin dataset matching observed MZ/DZ
 #' (or multi-group) FIML-saturated means, covariances, and missingness patterns,
-#' paired with sufficient-statistics matrices, fidelity diagnostics, a nearest-neighbor
-#' privacy audit, and an optional open-science export bundle (for repositories such as
-#' ResearchBox or OSF, complementing [prolific_anonymize()]).
+#' paired with sufficient-statistics matrices, a variable codebook, fidelity diagnostics,
+#' a nearest-neighbor privacy audit, a ready-to-paste manuscript Data Availability
+#' statement, and an optional open-science export bundle for repositories such as
+#' ResearchBox (<https://researchbox.org/>) or OSF (complementing [prolific_anonymize()]).
 #'
 #' Accepts either:
-#' 1. A fitted multi-group `OpenMx`/`umx` twin model `x` (such as [umxACE()],
-#'    [umxCP()], [umxIP()], [umxSexLim()], or `mxRefModels(m, run = TRUE)$Saturated`), or
-#' 2. Raw twin data via `mzData` and `dzData` (or a combined `data` frame split by `zyg`).
+#' 1. Raw twin data via `mzData` and `dzData` (or a combined `data` frame split by `zyg`), or
+#' 2. A fitted multi-group `OpenMx`/`umx` twin model `x` (such as [umxACE()],
+#'    [umxCP()], [umxIP()], [umxSexLim()], or `mxRefModels(m, run = TRUE)$Saturated`).
 #'
 #' By default (`source = "saturated"`, `empirical = TRUE`, `missing = "pattern"`):
-#' * Extracts unrestricted per-group FIML-saturated means and covariances (via
-#'   [OpenMx::mxRefModels()] when given a structural model, or by fitting a
-#'   multi-group OpenMx FIML saturated model when given raw data) so downstream
-#'   users can test competing structural hypotheses without baking a specific
-#'   model into the shared dataset.
+#' * Extracts unrestricted per-group FIML-saturated means and covariances (by fitting a
+#'   multi-group OpenMx FIML saturated model when given raw data, or via
+#'   [OpenMx::mxRefModels()] when given a structural model) so downstream users can
+#'   reproduce reported analyses and test competing structural hypotheses without
+#'   baking a specific biometric model into the shared dataset.
 #' * Shuffles the observed row-wise missingness mask independently per group,
 #'   preserving exact marginal and pairwise observation counts while destroying
 #'   original row ordering.
@@ -8203,21 +8434,106 @@ xmu_synthetic_privacy_audit <- function(realDataList, synthDataList, selVars, mi
 #' * When `empirical = FALSE`, delegates directly to [OpenMx::mxGenerateData()]
 #'   for a stochastic parametric draw from the fitted multi-group model.
 #'
+#' @section Choosing Between Raw/Saturated Data and Model-Implied Data:
+#' When sharing twin data alongside a manuscript, choose your generation target deliberately:
+#' * **Raw `mzData`/`dzData` or fitted model `x` with `source = "saturated"` (default, recommended for open-science sharing):**
+#'   Estimates unrestricted per-group FIML-saturated means and covariances (the complete
+#'   normal-theory sufficient statistics of the observed data) and pairs them with a
+#'   randomly permuted copy of the observed missingness mask. No biometric constraint
+#'   (ACE, ADE, Common Pathway, Independent Pathway) is imposed on the shared moments,
+#'   so independent readers can reproduce your primary model, test competing structural
+#'   models, and compute valid likelihood-ratio tests against the saturated baseline.
+#'   Passing raw `mzData`/`dzData` directly is equivalent to passing a fitted model `x`
+#'   with `source = "saturated"`, except that passing `x` also enables `verifyModel = TRUE`
+#'   to automatically refit `x` on the synthetic data and report parameter recovery in
+#'   `$modelComparison`. Set `equateTwins = TRUE` (optionally with `swapTwins = TRUE`)
+#'   when twin-1/twin-2 ordering is arbitrary and you want twin-symmetric sufficient statistics.
+#' * **Model-implied moments (`x = fittedModel`, `source = "model"`):**
+#'   Generates synthetic data from the fitted structural model's own expected means and
+#'   covariances rather than the saturated data moments. Use `source = "model"` for
+#'   teaching examples, simulation/power studies, or demonstrating an idealized
+#'   theoretical structure—**not** as a primary archival dataset for peer review, because
+#'   observed misfit is erased and alternative structural models are artificially
+#'   disadvantaged relative to the generating model.
+#' * **Exact moment matching (`empirical = TRUE`) vs. stochastic draws (`empirical = FALSE`):**
+#'   Use `empirical = TRUE` (default) for archival open-science sharing so refitted models
+#'   closely match published fit indices and parameter estimates. Use `empirical = FALSE`
+#'   (delegating to [OpenMx::mxGenerateData()]) when sampling variability across replicate
+#'   draws is wanted (e.g., Monte Carlo power or bootstrap teaching exercises).
+#'
+#' @section End-to-End ResearchBox Workflow:
+#' ResearchBox (<https://researchbox.org/>) archives data, code, materials, and
+#' preregistrations with persistent URLs (`https://researchbox.org/<ID>`) backed up to
+#' Zenodo and the Internet Archive, plus anonymized peer-review links
+#' (`https://researchbox.org/<ID>&PEER_REVIEW_passcode=<PASSCODE>`). ResearchBox
+#' currently offers a read/metadata API for archived boxes rather than a programmatic
+#' upload API, so box creation and file upload are performed in the browser.
+#'
+#' Recommended workflow (also provided as a runnable end-to-end script at
+#' `system.file("extdata", "demo_researchbox_synthetic_twin.R", package = "umx")`):
+#' 1. **Generate and verify locally:** Run `umx_make_synthetic_twin_data()` with
+#'    `source = "saturated"`, `verifyModel = TRUE` (when supplying a fitted model `x`),
+#'    and `outDir = "researchbox_bundle"`. Inspect `$fidelity`, `$modelComparison`,
+#'    and `$privacy` (checking for rare missingness patterns or low DCR).
+#' 2. **Create the ResearchBox and tag its ID in your script:** Open
+#'    <https://researchbox.org/> (or call with `openBox = TRUE`), sign in via
+#'    passwordless email login (shared with AsPredicted), click **CREATE**, and copy the
+#'    numeric box ID (and optional peer-review passcode for masked journal review).
+#'    Store `researchboxID = <ID>` (and `researchboxPasscode = "<PASSCODE>"`) near the
+#'    top of your manuscript R script so future runs stay linked to the box.
+#' 3. **Stamp final URLs and open the box:** Re-run `umx_make_synthetic_twin_data()`
+#'    with `researchboxID` (and optional `researchboxPasscode`) set. This stamps the
+#'    final URL into `<prefix>_README.md` and `<prefix>_manuscript_statement.txt`.
+#'    Pass `openBox = TRUE` interactively to open `https://researchbox.org/<ID>` in
+#'    your browser with the local upload checklist printed in the console.
+#' 4. **Upload and tag in the ResearchBox Bingo Table:** Drag and drop the exported
+#'    files into ResearchBox and tag them:
+#'    - **Data:** `<prefix>_data.csv`, `<prefix>_<GROUP>_cov.csv`, `_cor.csv`,
+#'      `_means.csv`, `_pairwiseN.csv`, `<prefix>_missing_patterns.csv`, and
+#'      `<prefix>_codebook.csv` (attach `<prefix>_codebook.csv` to satisfy
+#'      ResearchBox's required dataset codebook/variable description).
+#'    - **Code:** `<prefix>_verify_cov.R` and your manuscript analysis script.
+#'    - **Data or Materials:** `<prefix>_README.md`.
+#' 5. **Check ResearchBox's automated PII scan:** ResearchBox automatically scans
+#'    uploaded datasets for personal identifiers (e.g., phone numbers, Prolific IDs,
+#'    IP addresses) and code files for author names or email addresses. Confirm that
+#'    your synthetic CSV and analysis script pass cleanly before sharing or publishing.
+#'
+#' @section Manuscript Data Availability Statement:
+#' Every call populates `$manuscriptText` (and writes `<prefix>_manuscript_statement.txt`
+#' when `outDir` is set) with a ready-to-paste *Transparency and Openness* / *Data Availability*
+#' paragraph containing exact group sizes, generation settings, achieved FIML moment
+#' fidelity bounds, Distance to Closest Record privacy metrics, and the formatted
+#' ResearchBox URL (plus anonymized peer-review URL when `researchboxPasscode` is given).
+#' Print it to the console with `cat(syn$manuscriptText, "\n")`.
+#'
 #' @param x Optional fitted multi-group `MxModel` (e.g., from [umxACE()], [umxCP()],
 #'   or `mxRefModels(m, run = TRUE)$Saturated`).
 #' @param mzData Optional MZ raw `data.frame` (used when `x` is `NULL`).
 #' @param dzData Optional DZ raw `data.frame` (used when `x` is `NULL`).
-#' @param data Optional combined twin `data.frame` split using `zyg`, `MZ`, and `DZ`.
+#' @param data Optional combined twin `data.frame` split by `zyg`. When `MZ` and `DZ` are
+#'   both `NULL` (default), every non-missing level of `data[[zyg]]` (e.g., `MZFF`, `MZMM`,
+#'   `DZFF`, `DZMM`, `DZOS`) is synthesized as its own group so subgroup-specific and pooled
+#'   MZ/DZ moments are both preserved. Supply both `MZ` and `DZ` to pool levels into two
+#'   groups (`MZ` and `DZ`) before synthesis.
 #' @param selDVs Base manifest variable names (required when `x` is `NULL`).
 #' @param sep Separator between base variable name and twin index (default `"_T"`).
 #'   Set `sep = ""` for names like `wt1`, `wt2`, or `sep = NULL` if `selDVs` are already expanded.
 #' @param zyg Name of the zygosity column in `data` and in the combined synthetic output (default `"zygosity"`).
-#' @param MZ Level(s) of `zyg` defining MZ twins when `data` is supplied (default `"MZ"`).
-#' @param DZ Level(s) of `zyg` defining DZ twins when `data` is supplied (default `"DZ"`).
+#' @param MZ Optional level(s) of `zyg` to pool into the `MZ` group when `data` is supplied.
+#'   Leave both `MZ` and `DZ` as `NULL` (default) to automatically synthesize every non-missing
+#'   level of `data[[zyg]]` separately.
+#' @param DZ Optional level(s) of `zyg` to pool into the `DZ` group when `data` is supplied.
+#'   Leave both `MZ` and `DZ` as `NULL` (default) to automatically synthesize every non-missing
+#'   level of `data[[zyg]]` separately.
+#' @param groups Optional vector of valid levels of `data[[zyg]]` to include (and order) when
+#'   `data` is supplied with `MZ = NULL` and `DZ = NULL`, e.g.,
+#'   `groups = c("MZFF", "MZMM", "DZFF", "DZMM", "DZOS")` to exclude codes such as `"unknown"`.
+#'   Default `NULL` keeps all non-missing levels of `data[[zyg]]`.
 #' @param nSib Number of siblings per row (default `2`).
 #' @param source When `x` is a fitted structural `MxModel`, whether to generate from its
-#'   FIML saturated reference model (`"saturated"`, default) or from `x`'s own model-implied
-#'   moments (`"model"`).
+#'   FIML saturated reference model (`"saturated"`, default, recommended for archival sharing)
+#'   or from `x`'s own model-implied moments (`"model"`, for teaching/simulation).
 #' @param empirical Logical. If `TRUE` (default), matches the target per-group FIML means
 #'   and covariances to `tol` (exact moments). If `FALSE`, generates a stochastic parametric
 #'   draw via [OpenMx::mxGenerateData()].
@@ -8225,7 +8541,8 @@ xmu_synthetic_privacy_audit <- function(realDataList, synthDataList, selVars, mi
 #'   copy of the observed missingness mask per group; `"none"` produces complete data.
 #' @param equateTwins Logical. If `TRUE` (and `source = "saturated"`, `nSib = 2`), fits a
 #'   twin-symmetric saturated model constraining Twin 1 and Twin 2 means, variances,
-#'   within-twin covariances, and cross-twin cross-trait covariances to be equal. Default `FALSE`.
+#'   within-twin covariances, and cross-twin cross-trait covariances to be equal. Default `FALSE`
+#'   (keep `FALSE` when opposite-sex groups such as `DZOS` have sex-ordered Twin 1/Twin 2 columns).
 #' @param swapTwins Logical. If `TRUE` (`nSib = 2`), randomly swaps Twin 1 and Twin 2 columns
 #'   in ~50 percent of synthetic rows per group. Default `FALSE`.
 #' @param nPerGroup Optional integer (same N for all groups) or named integer vector
@@ -8240,39 +8557,90 @@ xmu_synthetic_privacy_audit <- function(realDataList, synthDataList, selVars, mi
 #' @param seed Optional integer random seed for reproducibility.
 #' @param verifyModel Logical. When `x` is a fitted `MxModel` and `verifyModel = TRUE`,
 #'   refits a copy of `x` on the synthetic data and attaches `$modelComparison`. Default `FALSE`.
-#' @param outDir Optional directory path. When non-`NULL`, exports the synthetic CSV,
-#'   per-group sufficient-statistics CSVs (`cov`, `cor`, `means`, `pairwiseN`),
-#'   missingness pattern table, runnable covariance-data OpenMx verification script,
-#'   and a concise `README.md`. Default `NULL` (no files written).
-#' @param prefix Filename prefix used inside `outDir` (default `"synthetic_twin"`).
+#' @param outDir Directory path where the sharing bundle is written. Leave `NULL`
+#'   (default) for a dry-run that does not write to disk (all results are always
+#'   returned in the output object). When set, exports the synthetic CSV,
+#'   variable codebook (`<prefix>_codebook.csv`), per-group sufficient-statistics CSVs
+#'   (`cov`, `cor`, `means`, `pairwiseN`), missingness pattern table, runnable
+#'   covariance-data OpenMx verification script, manuscript statement text file
+#'   (`<prefix>_manuscript_statement.txt`), and repository `README.md`.
+#' @param prefix Filename stem prepended to exported files inside `outDir`
+#'   (default `"synthetic_twin"`, e.g. `synthetic_twin_data.csv`). Ignored when
+#'   `outDir = NULL`.
 #' @param tryHard Passed to OpenMx when fitting the saturated model (`"yes"`, `"no"`, `"ordinal"`, `"search"`, `"auto"`).
 #' @param tol Tolerance for exact FIML moment matching when `empirical = TRUE` with missingness (default `1e-6`).
 #' @param maxIter Maximum iterations for exact FIML moment matching under missingness (default `50`).
+#' @param researchboxID Optional numeric or character ResearchBox project ID (e.g., `1234`,
+#'   `"1234"`, `"#1234"`, or `"https://researchbox.org/1234"`). Store this in your script
+#'   to embed the exact box URL in `$researchbox`, `$manuscriptText`, and `<prefix>_README.md`.
+#'   Default `NULL`.
+#' @param researchboxPasscode Optional anonymized peer-review passcode copied from ResearchBox
+#'   (e.g., `"RQMBDA"`). When supplied with `researchboxID`, builds `$researchbox$reviewUrl`
+#'   and includes it in `$manuscriptText` and `<prefix>_README.md`. Default `NULL`.
+#' @param openBox Logical. If `TRUE`, prints the local file checklist (when `outDir` is set)
+#'   and opens `https://researchbox.org/<ID>` (or `https://researchbox.org/` if
+#'   `researchboxID` is `NULL`) in your default browser via [utils::browseURL()].
+#'   Default `FALSE`.
 #' @return An object of class `umxSyntheticTwinData` (a list) with elements:
 #' * `data`: Combined synthetic `data.frame` containing `idCol`, `zyg`, and `selVars`.
 #' * `groups`: Named list of per-group synthetic `data.frame`s.
 #' * `sufficientStats`: Named list per group with `means`, `sd`, `cov`, `cor`, `nRows`, `nObs`, `pairwiseN`.
 #' * `satModel`: Fitted OpenMx model whose moments were used for synthesis.
-#' * `fidelity`: Data frame of real vs. synthetic `maxMeanDiff`, `maxCovDiff`, `maxCorDiff`, plus `twinCorComparison` and optional `modelComparison`.
+#' * `fidelity`: Data frame of real vs. synthetic `maxMeanDiff`, `maxCovDiff`, `maxCorDiff`.
+#' * `twinCorComparison`: Data frame comparing real vs. synthetic cross-twin correlations (when `nSib == 2`).
+#' * `modelComparison`: Refit comparison list (`fit`, `params`, `synthModel`) when `verifyModel = TRUE`.
 #' * `privacy`: List with `summary` (Distance to Closest Record metrics and rare-pattern counts) and `missingPatterns`.
+#' * `researchbox`: List with `id`, `passcode`, `url`, `reviewUrl`, `hasUploadAPI` (`FALSE`), and `uploadSteps`.
+#' * `manuscriptText`: Ready-to-paste *Data Availability and Transparency* paragraph for your manuscript.
 #' * `files`: Character vector of exported file paths (empty when `outDir = NULL`).
+#' * `settings`: List of generation and ResearchBox parameters used.
 #' @export
 #' @family Data Functions
 #' @seealso - [prolific_anonymize()], [umx_make_TwinData()], [umx_make_synthetic_dataframe()], [umx_make_raw_from_cov()], [OpenMx::mxGenerateData()]
-#' @references <https://github.com/tbates/umx>, <https://tbates.github.io>
+#' @references
+#' * Bates, T. C., Maes, H., & Neale, M. C. (2019). umx: Twin and Path-Based Structural Equation Modeling in R. *Twin Research and Human Genetics*, 22(1), 27-41. <https://doi.org/10.1017/thg.2019.2>
+#' * ResearchBox open-science repository: <https://researchbox.org/>
+#' * <https://github.com/tbates/umx>, <https://tbates.github.io>
 #' @examples
 #' \dontrun{
 #' data(twinData)
 #' mz = subset(twinData, zygosity == "MZFF")
 #' dz = subset(twinData, zygosity == "DZFF")
 #' m1 = umxACE(selDVs = c("wt", "bmi"), sep = "", mzData = mz, dzData = dz)
-#' syn = umx_make_synthetic_twin_data(m1, seed = 42, verifyModel = TRUE)
+#'
+#' # Recommended for open-science sharing: saturated moments + model verification
+#' syn = umx_make_synthetic_twin_data(
+#'   m1, seed = 42, verifyModel = TRUE,
+#'   outDir = tempdir(), prefix = "twin_share",
+#'   researchboxID = 1234, researchboxPasscode = "EXAMPLE"
+#' )
 #' syn
-#' # Or directly from raw data with export bundle:
+#' cat(syn$manuscriptText, "\n")
+#'
+#' # Or directly from a combined data.frame: leaving MZ = NULL, DZ = NULL
+#' # synthesizes every zygosity level (MZFF, MZMM, DZFF, DZMM, DZOS) separately:
+#' syn5 = umx_make_synthetic_twin_data(
+#'   data = twinData, selDVs = c("wt", "bmi"), sep = "",
+#'   zyg = "zygosity", seed = 42
+#' )
+#'
+#' # Or directly from raw mzData / dzData (and open ResearchBox in browser):
 #' syn2 = umx_make_synthetic_twin_data(
 #'   mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "",
-#'   seed = 42, outDir = tempdir(), prefix = "twin_share"
+#'   seed = 42, outDir = tempdir(), prefix = "twin_raw_share",
+#'   researchboxID = 1234, openBox = FALSE
 #' )
+#'
+#' # Copy the bundled end-to-end ResearchBox demo script into getwd() before
+#' # editing (never edit the package copy returned by system.file()):
+#' demoSrc = system.file(
+#'   "extdata", "demo_researchbox_synthetic_twin.R", package = "umx"
+#' )
+#' demoCopy = file.path(getwd(), "my_researchbox_synthetic_twin.R")
+#' file.copy(demoSrc, demoCopy, overwrite = FALSE)
+#' file.edit(demoCopy)
+#' # Or run the bundled template read-only without copying:
+#' # source(demoSrc)
 #' }
 umx_make_synthetic_twin_data <- function(
 	x = NULL,
@@ -8282,8 +8650,9 @@ umx_make_synthetic_twin_data <- function(
 	selDVs = NULL,
 	sep = "_T",
 	zyg = "zygosity",
-	MZ = "MZ",
-	DZ = "DZ",
+	MZ = NULL,
+	DZ = NULL,
+	groups = NULL,
 	nSib = 2L,
 	source = c("saturated", "model"),
 	empirical = TRUE,
@@ -8301,7 +8670,10 @@ umx_make_synthetic_twin_data <- function(
 	prefix = "synthetic_twin",
 	tryHard = c("yes", "no", "ordinal", "search", "auto"),
 	tol = 1e-6,
-	maxIter = 50L
+	maxIter = 50L,
+	researchboxID = NULL,
+	researchboxPasscode = NULL,
+	openBox = FALSE
 ) {
 	source = match.arg(source)
 	missing = match.arg(missing)
@@ -8309,6 +8681,16 @@ umx_make_synthetic_twin_data <- function(
 	nSib = as.integer(nSib)
 	minPatternN = as.integer(minPatternN)
 	maxIter = as.integer(maxIter)
+
+	if (!is.logical(openBox) || length(openBox) != 1L || is.na(openBox)) {
+		stop("Polite note: openBox must be TRUE or FALSE.")
+	}
+	researchboxInfo = xmu_researchbox_info(
+		researchboxID = researchboxID,
+		researchboxPasscode = researchboxPasscode,
+		prefix = prefix,
+		outDir = outDir
+	)
 
 	if (!is.null(seed)) {
 		set.seed(seed)
@@ -8392,7 +8774,7 @@ umx_make_synthetic_twin_data <- function(
 				satFit = xmu_twin_saturated_moments(realDataList, selVars = selVars, nSib = nSib, equateTwins = TRUE, tryHard = tryHard)
 				genModel = satFit$satModel
 				groupMoments = satFit$groups
-				genSubMap = stats::setNames(names(realDataList), names(realDataList))
+				genSubMap = satFit$submodelNames
 			} else if (alreadySaturated) {
 				genModel = x
 				genSubMap = submodelNameMap
@@ -8459,39 +8841,144 @@ umx_make_synthetic_twin_data <- function(
 		}
 	} else {
 		# Raw data input path
+		if (is.null(selDVs)) {
+			stop("Polite note: selDVs must be specified when generating from raw data.")
+		}
 		if (!is.null(data)) {
 			if (!is.data.frame(data)) {
 				stop("Polite note: data must be a data.frame.")
 			}
 			umx_check_names(zyg, data = data, die = TRUE)
-			mzData = data[data[[zyg]] %in% MZ, , drop = FALSE]
-			dzData = data[data[[zyg]] %in% DZ, , drop = FALSE]
-		}
-		if (is.null(mzData) || is.null(dzData)) {
-			stop("Polite note: Provide either a fitted MxModel `x`, both `mzData` and `dzData`, or `data` with `zyg`.")
-		}
-		if (is.null(selDVs)) {
-			stop("Polite note: selDVs must be specified when generating from raw data.")
-		}
-		xmu_twin_check(selDVs = selDVs, dzData = dzData, mzData = mzData, sep = sep, enforceSep = FALSE, nSib = nSib)
-		if (is.null(sep)) {
-			selVars = selDVs
-		} else {
-			selVars = umx_paste_names(selDVs, sep = sep, suffixes = seq_len(nSib))
-		}
+			if (xor(is.null(MZ), is.null(DZ))) {
+				stop("Polite note: Supply both `MZ` and `DZ` to pool into two groups, or leave both `NULL` to synthesize every non-missing level of `", zyg, "` separately.")
+			}
+			if (!is.null(groups) && (!is.null(MZ) || !is.null(DZ))) {
+				stop("Polite note: Specify either `groups` (to select levels kept separate) or `MZ` and `DZ` (to pool into two groups), not both.")
+			}
+			if (is.null(MZ) && is.null(DZ)) {
+				# Multi-group auto-split across all non-missing (or requested) levels of data[[zyg]]
+				if (is.null(sep)) {
+					selVars = selDVs
+				} else {
+					if (length(sep) != 1L) {
+						stop("Polite note: sep should be a single character string (e.g., '_T' or '') or NULL.")
+					}
+					selVars = umx_paste_names(selDVs, sep = sep, suffixes = seq_len(nSib))
+				}
+				umx_check_names(selVars, data = data, die = TRUE)
+				badNames = umx_grep(selVars, grepString = "^[ACDEacde][0-9]*$")
+				if (!identical(character(0), badNames)) {
+					stop("Polite note: Variables cannot be named like ACE components (e.g. a1): ", omxQuotes(badNames))
+				}
+				for (vName in selVars) {
+					if (!is.numeric(data[[vName]]) || is.factor(data[[vName]])) {
+						stop("Polite note: Non-numeric or factor column '", vName, "' detected. Only continuous variables are supported.")
+					}
+				}
 
-		mzSub = as.data.frame(mzData)[, selVars, drop = FALSE]
-		dzSub = as.data.frame(dzData)[, selVars, drop = FALSE]
-		for (vName in selVars) {
-			if (!is.numeric(mzSub[[vName]]) || is.factor(mzSub[[vName]]) || !is.numeric(dzSub[[vName]]) || is.factor(dzSub[[vName]])) {
-				stop("Polite note: Non-numeric or factor column '", vName, "' detected. Only continuous variables are supported.")
+				rawZyg = data[[zyg]]
+				zygChar = as.character(rawZyg)
+				validZyg = !is.na(zygChar) & nzchar(trimws(zygChar))
+				if (!is.null(groups)) {
+					reqGroups = as.character(groups)
+					reqGroups = unique(reqGroups[!is.na(reqGroups) & nzchar(trimws(reqGroups))])
+					if (length(reqGroups) == 0L) {
+						stop("Polite note: `groups` must contain at least one non-missing level of '", zyg, "'.")
+					}
+					presentLevels = unique(zygChar[validZyg])
+					missingGroups = setdiff(reqGroups, presentLevels)
+					if (length(missingGroups) > 0L) {
+						stop(
+							"Polite note: Requested `groups` not found in column '", zyg, "': ",
+							paste(missingGroups, collapse = ", "),
+							". Observed levels: ", paste(presentLevels, collapse = ", "), "."
+						)
+					}
+					keepIdx = validZyg & (zygChar %in% reqGroups)
+					dataClean = as.data.frame(data[keepIdx, , drop = FALSE])
+					zygCleanChar = zygChar[keepIdx]
+					groupLevels = reqGroups
+				} else {
+					nDropped = sum(!validZyg)
+					if (nDropped > 0L) {
+						warning("Dropped ", nDropped, " row(s) with missing or blank `", zyg, "` values before synthesis.")
+					}
+					dataClean = as.data.frame(data[validZyg, , drop = FALSE])
+					zygCleanChar = zygChar[validZyg]
+					if (nrow(dataClean) == 0L) {
+						stop("Polite note: No non-missing values found in column '", zyg, "'.")
+					}
+					if (is.factor(rawZyg)) {
+						lvlOrder = levels(rawZyg)
+						groupLevels = lvlOrder[lvlOrder %in% zygCleanChar]
+					} else {
+						groupLevels = unique(zygCleanChar)
+					}
+				}
+
+				realDataList = vector("list", length(groupLevels))
+				names(realDataList) = groupLevels
+				for (gName in groupLevels) {
+					dfG = dataClean[zygCleanChar == gName, selVars, drop = FALSE]
+					if (nrow(dfG) <= length(selVars)) {
+						stop(
+							"Polite note: Group '", gName, "' has only ", nrow(dfG),
+							" row(s) for ", length(selVars),
+							" manifest variables (need > ", length(selVars),
+							" rows to estimate a positive-definite covariance matrix). ",
+							"Consider excluding small/unknown levels via `groups = c(...)` or pooling subgroups via `MZ = ...` and `DZ = ...`."
+						)
+					}
+					if (nrow(dfG) < 2L * length(selVars)) {
+						warning(
+							"Group '", gName, "' has only ", nrow(dfG),
+							" rows for ", length(selVars),
+							" manifest variables; saturated covariance estimates may be unstable. ",
+							"Consider pooling subgroups via `MZ` and `DZ`."
+						)
+					}
+					rownames(dfG) = NULL
+					realDataList[[gName]] = dfG
+				}
+			} else {
+				# Explicit 2-group pooling via MZ and DZ
+				mzData = data[data[[zyg]] %in% MZ, , drop = FALSE]
+				dzData = data[data[[zyg]] %in% DZ, , drop = FALSE]
+				if (nrow(mzData) == 0L || nrow(dzData) == 0L) {
+					obsLevels = unique(as.character(data[[zyg]][!is.na(data[[zyg]])]))
+					stop(
+						"Polite note: No rows matched `MZ` (", paste(MZ, collapse = ", "),
+						") or `DZ` (", paste(DZ, collapse = ", "), ") in column '", zyg,
+						"'. Observed levels: ", paste(obsLevels, collapse = ", "),
+						". Supply matching codes, or leave `MZ = NULL` and `DZ = NULL` to synthesize every level separately."
+					)
+				}
 			}
 		}
-		realDataList = list(MZ = mzSub, DZ = dzSub)
+		if (length(realDataList) == 0L) {
+			if (is.null(mzData) || is.null(dzData)) {
+				stop("Polite note: Provide either a fitted MxModel `x`, both `mzData` and `dzData`, or `data` with `zyg`.")
+			}
+			xmu_twin_check(selDVs = selDVs, dzData = dzData, mzData = mzData, sep = sep, enforceSep = FALSE, nSib = nSib)
+			if (is.null(sep)) {
+				selVars = selDVs
+			} else {
+				selVars = umx_paste_names(selDVs, sep = sep, suffixes = seq_len(nSib))
+			}
+
+			mzSub = as.data.frame(mzData)[, selVars, drop = FALSE]
+			dzSub = as.data.frame(dzData)[, selVars, drop = FALSE]
+			for (vName in selVars) {
+				if (!is.numeric(mzSub[[vName]]) || is.factor(mzSub[[vName]]) || !is.numeric(dzSub[[vName]]) || is.factor(dzSub[[vName]])) {
+					stop("Polite note: Non-numeric or factor column '", vName, "' detected. Only continuous variables are supported.")
+				}
+			}
+			realDataList = list(MZ = mzSub, DZ = dzSub)
+		}
 		satFit = xmu_twin_saturated_moments(realDataList, selVars = selVars, nSib = nSib, equateTwins = equateTwins, tryHard = tryHard)
 		genModel = satFit$satModel
 		groupMoments = satFit$groups
-		genSubMap = c(MZ = "MZ", DZ = "DZ")
+		genSubMap = satFit$submodelNames
 	}
 
 	groupNames = names(groupMoments)
@@ -8613,9 +9100,9 @@ umx_make_synthetic_twin_data <- function(
 	for (g in seq_along(groupNames)) {
 		gName = groupNames[g]
 		sMat = as.matrix(synthGroups[[gName]][, selVars, drop = FALSE])
-		sEm = xmu_gaussian_em_fiml(sMat, tol = 1e-8, maxIter = 500L)
 		tMean = groupMoments[[gName]]$means
 		tCov = groupMoments[[gName]]$cov
+		sEm = xmu_gaussian_em_fiml(sMat, tol = if (k > 16L) 1e-6 else 1e-8, maxIter = if (k > 16L) 200L else 500L, initMean = tMean, initCov = tCov)
 		tCor = groupMoments[[gName]]$cor
 		sCor = stats::cov2cor(sEm$cov)
 		fidelityRows[[g]] = data.frame(
@@ -8697,93 +9184,240 @@ umx_make_synthetic_twin_data <- function(
 		minPatternN = minPatternN
 	)
 
+	# Ready-to-paste manuscript Transparency and Openness / Data Availability text
+	manuscriptText = xmu_synthetic_manuscript_text(
+		combinedData = combinedData,
+		synthGroups = synthGroups,
+		selVars = selVars,
+		source = source,
+		empirical = empirical,
+		missing = missing,
+		equateTwins = equateTwins,
+		swapTwins = swapTwins,
+		digits = digits,
+		fidelityDf = fidelityDf,
+		privacyAudit = privacyAudit,
+		researchbox = researchboxInfo
+	)
+
 	# Optional ResearchBox / OSF export bundle
 	writtenFiles = character(0)
 	if (!is.null(outDir)) {
+		outDir = path.expand(outDir)
 		if (!dir.exists(outDir)) {
 			dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
 		}
 		dataFile = file.path(outDir, paste0(prefix, "_data.csv"))
 		utils::write.csv(combinedData, file = dataFile, row.names = FALSE)
-		writtenFiles = c(writtenFiles, dataFile)
+		writtenFiles = c(writtenFiles, data = dataFile)
+
+		# Variable codebook CSV (satisfies ResearchBox's dataset codebook requirement)
+		varDescSuffix = if (identical(source, "saturated")) {
+			"Synthetic continuous manifest variable matching observed FIML-saturated group moments"
+		} else {
+			"Synthetic continuous manifest variable generated from model-implied group moments"
+		}
+		if (!is.null(digits)) {
+			varDescSuffix = paste0(varDescSuffix, " (rounded to ", digits, " decimal places)")
+		}
+		codebookRows = vector("list", length(selVars) + 2L)
+		codebookRows[[1L]] = data.frame(
+			variable = idCol,
+			role = "id",
+			type = "integer",
+			description = "Anonymous sequential synthetic family/pair ID (not linked to original registry IDs)",
+			nObsTotal = nrow(combinedData),
+			meanOverall = NA_real_,
+			sdOverall = NA_real_,
+			minSynth = as.numeric(min(combinedData[[idCol]])),
+			maxSynth = as.numeric(max(combinedData[[idCol]])),
+			missingPct = 0,
+			stringsAsFactors = FALSE
+		)
+		codebookRows[[2L]] = data.frame(
+			variable = zyg,
+			role = "group",
+			type = "character",
+			description = paste0("Zygosity/group label (", paste(groupNames, collapse = ", "), ")"),
+			nObsTotal = nrow(combinedData),
+			meanOverall = NA_real_,
+			sdOverall = NA_real_,
+			minSynth = NA_real_,
+			maxSynth = NA_real_,
+			missingPct = 0,
+			stringsAsFactors = FALSE
+		)
+		for (vi in seq_along(selVars)) {
+			vName = selVars[vi]
+			vec = combinedData[[vName]]
+			codebookRows[[vi + 2L]] = data.frame(
+				variable = vName,
+				role = "manifest",
+				type = "numeric",
+				description = varDescSuffix,
+				nObsTotal = sum(!is.na(vec)),
+				meanOverall = mean(vec, na.rm = TRUE),
+				sdOverall = stats::sd(vec, na.rm = TRUE),
+				minSynth = min(vec, na.rm = TRUE),
+				maxSynth = max(vec, na.rm = TRUE),
+				missingPct = 100 * mean(is.na(vec)),
+				stringsAsFactors = FALSE
+			)
+		}
+		codebookDf = do.call(rbind, codebookRows)
+		rownames(codebookDf) = NULL
+		codebookFile = file.path(outDir, paste0(prefix, "_codebook.csv"))
+		utils::write.csv(codebookDf, file = codebookFile, row.names = FALSE)
+		writtenFiles = c(writtenFiles, codebook = codebookFile)
+
+		fileTags = make.unique(gsub("[^A-Za-z0-9_.-]", "_", groupNames), sep = "_")
+		names(fileTags) = groupNames
+		verifyModelNames = character(length(groupNames))
+		for (gi in seq_along(groupNames)) {
+			cleanM = gsub("[^A-Za-z0-9_]", "_", groupNames[gi])
+			if (!nzchar(cleanM) || grepl("^[0-9]", cleanM)) {
+				cleanM = paste0("G_", cleanM)
+			}
+			verifyModelNames[gi] = cleanM
+		}
+		verifyModelNames = make.unique(verifyModelNames, sep = "_")
 
 		for (gName in groupNames) {
 			gm = groupMoments[[gName]]
-			covFile = file.path(outDir, paste0(prefix, "_", gName, "_cov.csv"))
-			corFile = file.path(outDir, paste0(prefix, "_", gName, "_cor.csv"))
-			meansFile = file.path(outDir, paste0(prefix, "_", gName, "_means.csv"))
-			pairNFile = file.path(outDir, paste0(prefix, "_", gName, "_pairwiseN.csv"))
+			fTag = fileTags[gName]
+			covFile = file.path(outDir, paste0(prefix, "_", fTag, "_cov.csv"))
+			corFile = file.path(outDir, paste0(prefix, "_", fTag, "_cor.csv"))
+			meansFile = file.path(outDir, paste0(prefix, "_", fTag, "_means.csv"))
+			pairNFile = file.path(outDir, paste0(prefix, "_", fTag, "_pairwiseN.csv"))
 			utils::write.csv(gm$cov, file = covFile, row.names = TRUE)
 			utils::write.csv(gm$cor, file = corFile, row.names = TRUE)
 			meansDf = data.frame(var = selVars, mean = as.numeric(gm$means), sd = as.numeric(gm$sd), nObs = as.integer(gm$nObs), stringsAsFactors = FALSE)
 			utils::write.csv(meansDf, file = meansFile, row.names = FALSE)
 			utils::write.csv(gm$pairwiseN, file = pairNFile, row.names = TRUE)
-			writtenFiles = c(writtenFiles, covFile, corFile, meansFile, pairNFile)
+			groupFiles = c(covFile, corFile, meansFile, pairNFile)
+			names(groupFiles) = paste0(gName, c("_cov", "_cor", "_means", "_pairwiseN"))
+			writtenFiles = c(writtenFiles, groupFiles)
 		}
 
 		patFile = file.path(outDir, paste0(prefix, "_missing_patterns.csv"))
 		utils::write.csv(privacyAudit$missingPatterns, file = patFile, row.names = FALSE)
-		writtenFiles = c(writtenFiles, patFile)
+		writtenFiles = c(writtenFiles, missingPatterns = patFile)
 
 		# Standalone covariance-data verification script
 		verifyFile = file.path(outDir, paste0(prefix, "_verify_cov.R"))
-		verifyLines = c(
-			"# Standalone OpenMx summary-data verification script",
-			"# Generated by umx::umx_make_synthetic_twin_data()",
-			"library(OpenMx)",
-			paste0("groupNames = c(", paste(paste0("\"", groupNames, "\""), collapse = ", "), ")"),
-			"submodels = list()",
-			"for (g in groupNames) {",
-			paste0("\tcovMat = as.matrix(read.csv(paste0(\"", prefix, "_\", g, \"_cov.csv\"), row.names = 1, check.names = FALSE))"),
-			paste0("\tmeansDf = read.csv(paste0(\"", prefix, "_\", g, \"_means.csv\"), stringsAsFactors = FALSE)"),
-			"\tmeanVec = meansDf$mean; names(meanVec) = meansDf$var",
-			"\tnObsUse = as.integer(round(stats::median(meansDf$nObs)))",
-			"\tvarNames = colnames(covMat)",
-			"\tk = length(varNames)",
-			"\tcholStart = t(chol(covMat))",
-			"\tsubmodels[[g]] = mxModel(",
-			"\t\tg,",
-			"\t\tmxMatrix(\"Full\", 1, k, free = TRUE, values = meanVec, dimnames = list(NULL, varNames), name = \"expMean\"),",
-			"\t\tmxMatrix(\"Lower\", k, k, free = TRUE, values = cholStart, name = \"cholCov\"),",
-			"\t\tmxAlgebra(cholCov %*% t(cholCov), dimnames = list(varNames, varNames), name = \"expCov\"),",
-			"\t\tmxData(observed = covMat, type = \"cov\", numObs = nObsUse, means = meanVec),",
-			"\t\tmxExpectationNormal(covariance = \"expCov\", means = \"expMean\", dimnames = varNames),",
-			"\t\tmxFitFunctionML()",
-			"\t)",
-			"}",
-			"satCovModel = mxModel(\"SaturatedCov\", submodels, mxFitFunctionMultigroup(groupNames))",
-			"satCovModel = mxRun(satCovModel)",
-			"summary(satCovModel)"
-		)
+		if (identical(unname(fileTags), groupNames) && identical(verifyModelNames, groupNames)) {
+			verifyLines = c(
+				"# Standalone OpenMx summary-data verification script",
+				"# Generated by umx::umx_make_synthetic_twin_data()",
+				"library(OpenMx)",
+				paste0("groupNames = c(", paste(paste0("\"", groupNames, "\""), collapse = ", "), ")"),
+				"submodels = list()",
+				"for (g in groupNames) {",
+				paste0("\tcovMat = as.matrix(read.csv(paste0(\"", prefix, "_\", g, \"_cov.csv\"), row.names = 1, check.names = FALSE))"),
+				paste0("\tmeansDf = read.csv(paste0(\"", prefix, "_\", g, \"_means.csv\"), stringsAsFactors = FALSE)"),
+				"\tmeanVec = meansDf$mean; names(meanVec) = meansDf$var",
+				"\tnObsUse = as.integer(round(stats::median(meansDf$nObs)))",
+				"\tvarNames = colnames(covMat)",
+				"\tk = length(varNames)",
+				"\tcholStart = t(chol(covMat))",
+				"\tsubmodels[[g]] = mxModel(",
+				"\t\tg,",
+				"\t\tmxMatrix(\"Full\", 1, k, free = TRUE, values = meanVec, dimnames = list(NULL, varNames), name = \"expMean\"),",
+				"\t\tmxMatrix(\"Lower\", k, k, free = TRUE, values = cholStart, name = \"cholCov\"),",
+				"\t\tmxAlgebra(cholCov %*% t(cholCov), dimnames = list(varNames, varNames), name = \"expCov\"),",
+				"\t\tmxData(observed = covMat, type = \"cov\", numObs = nObsUse, means = meanVec),",
+				"\t\tmxExpectationNormal(covariance = \"expCov\", means = \"expMean\", dimnames = varNames),",
+				"\t\tmxFitFunctionML()",
+				"\t)",
+				"}",
+				"satCovModel = mxModel(\"SaturatedCov\", submodels, mxFitFunctionMultigroup(groupNames))",
+				if (k > 16L) "satCovModel = mxRun(satCovModel, useOptimizer = FALSE)" else "satCovModel = mxRun(satCovModel)",
+				"summary(satCovModel)"
+			)
+		} else {
+			verifyLines = c(
+				"# Standalone OpenMx summary-data verification script",
+				"# Generated by umx::umx_make_synthetic_twin_data()",
+				"library(OpenMx)",
+				paste0("fileTags = c(", paste(paste0("\"", unname(fileTags), "\""), collapse = ", "), ")"),
+				paste0("modelNames = c(", paste(paste0("\"", verifyModelNames, "\""), collapse = ", "), ")"),
+				"submodels = list()",
+				"for (i in seq_along(fileTags)) {",
+				"\tfTag = fileTags[i]",
+				"\tmName = modelNames[i]",
+				paste0("\tcovMat = as.matrix(read.csv(paste0(\"", prefix, "_\", fTag, \"_cov.csv\"), row.names = 1, check.names = FALSE))"),
+				paste0("\tmeansDf = read.csv(paste0(\"", prefix, "_\", fTag, \"_means.csv\"), stringsAsFactors = FALSE)"),
+				"\tmeanVec = meansDf$mean; names(meanVec) = meansDf$var",
+				"\tnObsUse = as.integer(round(stats::median(meansDf$nObs)))",
+				"\tvarNames = colnames(covMat)",
+				"\tk = length(varNames)",
+				"\tcholStart = t(chol(covMat))",
+				"\tsubmodels[[mName]] = mxModel(",
+				"\t\tmName,",
+				"\t\tmxMatrix(\"Full\", 1, k, free = TRUE, values = meanVec, dimnames = list(NULL, varNames), name = \"expMean\"),",
+				"\t\tmxMatrix(\"Lower\", k, k, free = TRUE, values = cholStart, name = \"cholCov\"),",
+				"\t\tmxAlgebra(cholCov %*% t(cholCov), dimnames = list(varNames, varNames), name = \"expCov\"),",
+				"\t\tmxData(observed = covMat, type = \"cov\", numObs = nObsUse, means = meanVec),",
+				"\t\tmxExpectationNormal(covariance = \"expCov\", means = \"expMean\", dimnames = varNames),",
+				"\t\tmxFitFunctionML()",
+				"\t)",
+				"}",
+				"satCovModel = mxModel(\"SaturatedCov\", submodels, mxFitFunctionMultigroup(modelNames))",
+				if (k > 16L) "satCovModel = mxRun(satCovModel, useOptimizer = FALSE)" else "satCovModel = mxRun(satCovModel)",
+				"summary(satCovModel)"
+			)
+		}
 		writeLines(verifyLines, con = verifyFile)
-		writtenFiles = c(writtenFiles, verifyFile)
+		writtenFiles = c(writtenFiles, verify = verifyFile)
 
-		# Concise repository README
+		# Ready-to-paste manuscript statement text file
+		stmtFile = file.path(outDir, paste0(prefix, "_manuscript_statement.txt"))
+		writeLines(manuscriptText, con = stmtFile)
+		writtenFiles = c(writtenFiles, statement = stmtFile)
+
+		# Concise repository README with ResearchBox details and upload checklist
 		readmeFile = file.path(outDir, paste0(prefix, "_README.md"))
 		fidTable = knitr::kable(fidelityDf, format = "pipe", digits = 6)
 		privTable = knitr::kable(privacyAudit$summary, format = "pipe", digits = 4)
+		boxHeaderLines = if (!is.null(researchboxInfo$id)) {
+			c(
+				paste0("- ResearchBox ID: **#", researchboxInfo$id, "** (<", researchboxInfo$url, ">)"),
+				if (!is.null(researchboxInfo$reviewUrl)) paste0("- Anonymized peer-review URL: <", researchboxInfo$reviewUrl, ">") else NULL
+			)
+		} else {
+			"- ResearchBox ID: *Not yet assigned* (create a box at <https://researchbox.org/> and re-run with `researchboxID = <ID>`)."
+		}
 		readmeLines = c(
 			"# Synthetic Twin Dataset & Sufficient-Statistics Sharing Bundle",
 			"",
 			"## Provenance & Confidentiality",
 			paste0("- Generated by `umx::umx_make_synthetic_twin_data()` with `source = \"", source, "\"`, `empirical = ", empirical, "`, `missing = \"", missing, "\"`, `equateTwins = ", equateTwins, "`."),
+			boxHeaderLines,
 			"- **This dataset is fully synthetic.** No individual participant records from the original twin registry are included.",
-			"- Synthetic rows were generated parametrically from per-group FIML-saturated normal moments and randomly permuted missingness patterns; no individual information beyond the published group means, covariances, and missingness-pattern counts is encoded.",
+			"- Synthetic rows were generated parametrically from per-group normal moments and randomly permuted missingness patterns; no individual information beyond the published group means, covariances, and missingness-pattern counts is encoded.",
 			"",
 			"## Files Included",
 			paste0("- `", prefix, "_data.csv`: Combined synthetic twin dataset (`", idCol, "`, `", zyg, "`, and manifest variables)."),
-			paste0("- `", prefix, "_<GROUP>_cov.csv`, `_cor.csv`, `_means.csv`, `_pairwiseN.csv`: FIML-saturated sufficient statistics per group."),
+			paste0("- `", prefix, "_codebook.csv`: Variable dictionary and summary statistics (attach as the dataset codebook on ResearchBox)."),
+			paste0("- `", prefix, "_<GROUP>_cov.csv`, `_cor.csv`, `_means.csv`, `_pairwiseN.csv`: Sufficient statistics per group."),
 			paste0("- `", prefix, "_missing_patterns.csv`: Missingness-pattern frequency table per group."),
 			paste0("- `", prefix, "_verify_cov.R`: Standalone OpenMx verification script using summary covariance/mean CSVs."),
+			paste0("- `", prefix, "_manuscript_statement.txt`: Ready-to-paste *Data Availability and Transparency* statement."),
 			"",
 			"## Moment Fidelity Summary (Real vs. Synthetic FIML)",
 			fidTable,
 			"",
 			"## Privacy Audit Summary (Distance to Closest Record)",
-			privTable
+			privTable,
+			"",
+			"## ResearchBox Upload Checklist",
+			researchboxInfo$uploadSteps,
+			"",
+			"## Manuscript Data Availability Statement",
+			manuscriptText
 		)
 		writeLines(readmeLines, con = readmeFile)
-		writtenFiles = c(writtenFiles, readmeFile)
+		writtenFiles = c(writtenFiles, readme = readmeFile)
 	}
 
 	out = list(
@@ -8795,6 +9429,8 @@ umx_make_synthetic_twin_data <- function(
 		twinCorComparison = twinCorDf,
 		modelComparison = modelComparison,
 		privacy = privacyAudit,
+		researchbox = researchboxInfo,
+		manuscriptText = manuscriptText,
 		files = writtenFiles,
 		settings = list(
 			selVars = selVars,
@@ -8806,10 +9442,23 @@ umx_make_synthetic_twin_data <- function(
 			missing = missing,
 			equateTwins = equateTwins,
 			swapTwins = swapTwins,
-			digits = digits
+			digits = digits,
+			prefix = prefix,
+			researchboxID = researchboxInfo$id,
+			researchboxPasscode = researchboxInfo$passcode
 		)
 	)
 	class(out) = c("umxSyntheticTwinData", "list")
+
+	if (isTRUE(openBox)) {
+		message("Opening ResearchBox: ", researchboxInfo$url)
+		if (length(writtenFiles) > 0L) {
+			message("Export directory: ", normalizePath(outDir, mustWork = FALSE))
+			message("Files ready to upload (", length(writtenFiles), "): ", paste(basename(writtenFiles), collapse = ", "))
+		}
+		utils::browseURL(researchboxInfo$url)
+	}
+
 	return(out)
 }
 
@@ -8843,8 +9492,21 @@ print.umxSyntheticTwinData <- function(x, digits = 4L, ...) {
 		cat("Model refit verification (Real vs. Synthetic):\n")
 		cat(paste(knitr::kable(x$modelComparison$fit, format = "pipe", digits = digits), collapse = "\n"), "\n\n")
 	}
+	if (!is.null(x$researchbox)) {
+		if (!is.null(x$researchbox$id)) {
+			cat("ResearchBox: #", x$researchbox$id, " (", x$researchbox$url, ")\n", sep = "")
+			if (!is.null(x$researchbox$reviewUrl)) {
+				cat("Peer-review link: ", x$researchbox$reviewUrl, "\n", sep = "")
+			}
+		} else {
+			cat("ResearchBox: not yet tagged (set researchboxID = <ID> once created at https://researchbox.org/)\n")
+		}
+	}
 	if (length(x$files) > 0L) {
 		cat("Exported ", length(x$files), " files to: ", dirname(x$files[1L]), "\n", sep = "")
+	}
+	if (!is.null(x$manuscriptText)) {
+		cat("Manuscript statement available in $manuscriptText (use cat(x$manuscriptText, \"\\n\")).\n")
 	}
 	invisible(x)
 }

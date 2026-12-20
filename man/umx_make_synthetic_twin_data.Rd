@@ -12,8 +12,9 @@ umx_make_synthetic_twin_data(
   selDVs = NULL,
   sep = "_T",
   zyg = "zygosity",
-  MZ = "MZ",
-  DZ = "DZ",
+  MZ = NULL,
+  DZ = NULL,
+  groups = NULL,
   nSib = 2L,
   source = c("saturated", "model"),
   empirical = TRUE,
@@ -31,7 +32,10 @@ umx_make_synthetic_twin_data(
   prefix = "synthetic_twin",
   tryHard = c("yes", "no", "ordinal", "search", "auto"),
   tol = 1e-06,
-  maxIter = 50L
+  maxIter = 50L,
+  researchboxID = NULL,
+  researchboxPasscode = NULL,
+  openBox = FALSE
 )
 }
 \arguments{
@@ -42,7 +46,11 @@ or \code{mxRefModels(m, run = TRUE)$Saturated}).}
 
 \item{dzData}{Optional DZ raw \code{data.frame} (used when \code{x} is \code{NULL}).}
 
-\item{data}{Optional combined twin \code{data.frame} split using \code{zyg}, \code{MZ}, and \code{DZ}.}
+\item{data}{Optional combined twin \code{data.frame} split by \code{zyg}. When \code{MZ} and \code{DZ} are
+both \code{NULL} (default), every non-missing level of \code{data[[zyg]]} (e.g., \code{MZFF}, \code{MZMM},
+\code{DZFF}, \code{DZMM}, \code{DZOS}) is synthesized as its own group so subgroup-specific and pooled
+MZ/DZ moments are both preserved. Supply both \code{MZ} and \code{DZ} to pool levels into two
+groups (\code{MZ} and \code{DZ}) before synthesis.}
 
 \item{selDVs}{Base manifest variable names (required when \code{x} is \code{NULL}).}
 
@@ -51,15 +59,24 @@ Set \code{sep = ""} for names like \code{wt1}, \code{wt2}, or \code{sep = NULL} 
 
 \item{zyg}{Name of the zygosity column in \code{data} and in the combined synthetic output (default \code{"zygosity"}).}
 
-\item{MZ}{Level(s) of \code{zyg} defining MZ twins when \code{data} is supplied (default \code{"MZ"}).}
+\item{MZ}{Optional level(s) of \code{zyg} to pool into the \code{MZ} group when \code{data} is supplied.
+Leave both \code{MZ} and \code{DZ} as \code{NULL} (default) to automatically synthesize every non-missing
+level of \code{data[[zyg]]} separately.}
 
-\item{DZ}{Level(s) of \code{zyg} defining DZ twins when \code{data} is supplied (default \code{"DZ"}).}
+\item{DZ}{Optional level(s) of \code{zyg} to pool into the \code{DZ} group when \code{data} is supplied.
+Leave both \code{MZ} and \code{DZ} as \code{NULL} (default) to automatically synthesize every non-missing
+level of \code{data[[zyg]]} separately.}
+
+\item{groups}{Optional vector of valid levels of \code{data[[zyg]]} to include (and order) when
+\code{data} is supplied with \code{MZ = NULL} and \code{DZ = NULL}, e.g.,
+\code{groups = c("MZFF", "MZMM", "DZFF", "DZMM", "DZOS")} to exclude codes such as \code{"unknown"}.
+Default \code{NULL} keeps all non-missing levels of \code{data[[zyg]]}.}
 
 \item{nSib}{Number of siblings per row (default \code{2}).}
 
 \item{source}{When \code{x} is a fitted structural \code{MxModel}, whether to generate from its
-FIML saturated reference model (\code{"saturated"}, default) or from \code{x}'s own model-implied
-moments (\code{"model"}).}
+FIML saturated reference model (\code{"saturated"}, default, recommended for archival sharing)
+or from \code{x}'s own model-implied moments (\code{"model"}, for teaching/simulation).}
 
 \item{empirical}{Logical. If \code{TRUE} (default), matches the target per-group FIML means
 and covariances to \code{tol} (exact moments). If \code{FALSE}, generates a stochastic parametric
@@ -70,7 +87,8 @@ copy of the observed missingness mask per group; \code{"none"} produces complete
 
 \item{equateTwins}{Logical. If \code{TRUE} (and \code{source = "saturated"}, \code{nSib = 2}), fits a
 twin-symmetric saturated model constraining Twin 1 and Twin 2 means, variances,
-within-twin covariances, and cross-twin cross-trait covariances to be equal. Default \code{FALSE}.}
+within-twin covariances, and cross-twin cross-trait covariances to be equal. Default \code{FALSE}
+(keep \code{FALSE} when opposite-sex groups such as \code{DZOS} have sex-ordered Twin 1/Twin 2 columns).}
 
 \item{swapTwins}{Logical. If \code{TRUE} (\code{nSib = 2}), randomly swaps Twin 1 and Twin 2 columns
 in ~50 percent of synthetic rows per group. Default \code{FALSE}.}
@@ -94,18 +112,37 @@ in \verb{$privacy} (default \code{5}).}
 \item{verifyModel}{Logical. When \code{x} is a fitted \code{MxModel} and \code{verifyModel = TRUE},
 refits a copy of \code{x} on the synthetic data and attaches \verb{$modelComparison}. Default \code{FALSE}.}
 
-\item{outDir}{Optional directory path. When non-\code{NULL}, exports the synthetic CSV,
-per-group sufficient-statistics CSVs (\code{cov}, \code{cor}, \code{means}, \code{pairwiseN}),
-missingness pattern table, runnable covariance-data OpenMx verification script,
-and a concise \code{README.md}. Default \code{NULL} (no files written).}
+\item{outDir}{Directory path where the sharing bundle is written. Leave \code{NULL}
+(default) for a dry-run that does not write to disk (all results are always
+returned in the output object). When set, exports the synthetic CSV,
+variable codebook (\verb{<prefix>_codebook.csv}), per-group sufficient-statistics CSVs
+(\code{cov}, \code{cor}, \code{means}, \code{pairwiseN}), missingness pattern table, runnable
+covariance-data OpenMx verification script, manuscript statement text file
+(\verb{<prefix>_manuscript_statement.txt}), and repository \code{README.md}.}
 
-\item{prefix}{Filename prefix used inside \code{outDir} (default \code{"synthetic_twin"}).}
+\item{prefix}{Filename stem prepended to exported files inside \code{outDir}
+(default \code{"synthetic_twin"}, e.g. \code{synthetic_twin_data.csv}). Ignored when
+\code{outDir = NULL}.}
 
 \item{tryHard}{Passed to OpenMx when fitting the saturated model (\code{"yes"}, \code{"no"}, \code{"ordinal"}, \code{"search"}, \code{"auto"}).}
 
 \item{tol}{Tolerance for exact FIML moment matching when \code{empirical = TRUE} with missingness (default \code{1e-6}).}
 
 \item{maxIter}{Maximum iterations for exact FIML moment matching under missingness (default \code{50}).}
+
+\item{researchboxID}{Optional numeric or character ResearchBox project ID (e.g., \code{1234},
+\code{"1234"}, \code{"#1234"}, or \code{"https://researchbox.org/1234"}). Store this in your script
+to embed the exact box URL in \verb{$researchbox}, \verb{$manuscriptText}, and \verb{<prefix>_README.md}.
+Default \code{NULL}.}
+
+\item{researchboxPasscode}{Optional anonymized peer-review passcode copied from ResearchBox
+(e.g., \code{"RQMBDA"}). When supplied with \code{researchboxID}, builds \verb{$researchbox$reviewUrl}
+and includes it in \verb{$manuscriptText} and \verb{<prefix>_README.md}. Default \code{NULL}.}
+
+\item{openBox}{Logical. If \code{TRUE}, prints the local file checklist (when \code{outDir} is set)
+and opens \verb{https://researchbox.org/<ID>} (or \verb{https://researchbox.org/} if
+\code{researchboxID} is \code{NULL}) in your default browser via \code{\link[utils:browseURL]{utils::browseURL()}}.
+Default \code{FALSE}.}
 }
 \value{
 An object of class \code{umxSyntheticTwinData} (a list) with elements:
@@ -114,32 +151,38 @@ An object of class \code{umxSyntheticTwinData} (a list) with elements:
 \item \code{groups}: Named list of per-group synthetic \code{data.frame}s.
 \item \code{sufficientStats}: Named list per group with \code{means}, \code{sd}, \code{cov}, \code{cor}, \code{nRows}, \code{nObs}, \code{pairwiseN}.
 \item \code{satModel}: Fitted OpenMx model whose moments were used for synthesis.
-\item \code{fidelity}: Data frame of real vs. synthetic \code{maxMeanDiff}, \code{maxCovDiff}, \code{maxCorDiff}, plus \code{twinCorComparison} and optional \code{modelComparison}.
+\item \code{fidelity}: Data frame of real vs. synthetic \code{maxMeanDiff}, \code{maxCovDiff}, \code{maxCorDiff}.
+\item \code{twinCorComparison}: Data frame comparing real vs. synthetic cross-twin correlations (when \code{nSib == 2}).
+\item \code{modelComparison}: Refit comparison list (\code{fit}, \code{params}, \code{synthModel}) when \code{verifyModel = TRUE}.
 \item \code{privacy}: List with \code{summary} (Distance to Closest Record metrics and rare-pattern counts) and \code{missingPatterns}.
+\item \code{researchbox}: List with \code{id}, \code{passcode}, \code{url}, \code{reviewUrl}, \code{hasUploadAPI} (\code{FALSE}), and \code{uploadSteps}.
+\item \code{manuscriptText}: Ready-to-paste \emph{Data Availability and Transparency} paragraph for your manuscript.
 \item \code{files}: Character vector of exported file paths (empty when \code{outDir = NULL}).
+\item \code{settings}: List of generation and ResearchBox parameters used.
 }
 }
 \description{
 Creates a parametric synthetic multi-group twin dataset matching observed MZ/DZ
 (or multi-group) FIML-saturated means, covariances, and missingness patterns,
-paired with sufficient-statistics matrices, fidelity diagnostics, a nearest-neighbor
-privacy audit, and an optional open-science export bundle (for repositories such as
-ResearchBox or OSF, complementing \code{\link[=prolific_anonymize]{prolific_anonymize()}}).
+paired with sufficient-statistics matrices, a variable codebook, fidelity diagnostics,
+a nearest-neighbor privacy audit, a ready-to-paste manuscript Data Availability
+statement, and an optional open-science export bundle for repositories such as
+ResearchBox (\url{https://researchbox.org/}) or OSF (complementing \code{\link[=prolific_anonymize]{prolific_anonymize()}}).
 
 Accepts either:
 \enumerate{
+\item Raw twin data via \code{mzData} and \code{dzData} (or a combined \code{data} frame split by \code{zyg}), or
 \item A fitted multi-group \code{OpenMx}/\code{umx} twin model \code{x} (such as \code{\link[=umxACE]{umxACE()}},
-\code{\link[=umxCP]{umxCP()}}, \code{\link[=umxIP]{umxIP()}}, \code{\link[=umxSexLim]{umxSexLim()}}, or \code{mxRefModels(m, run = TRUE)$Saturated}), or
-\item Raw twin data via \code{mzData} and \code{dzData} (or a combined \code{data} frame split by \code{zyg}).
+\code{\link[=umxCP]{umxCP()}}, \code{\link[=umxIP]{umxIP()}}, \code{\link[=umxSexLim]{umxSexLim()}}, or \code{mxRefModels(m, run = TRUE)$Saturated}).
 }
 
 By default (\code{source = "saturated"}, \code{empirical = TRUE}, \code{missing = "pattern"}):
 \itemize{
-\item Extracts unrestricted per-group FIML-saturated means and covariances (via
-\code{\link[OpenMx:mxRefModels]{OpenMx::mxRefModels()}} when given a structural model, or by fitting a
-multi-group OpenMx FIML saturated model when given raw data) so downstream
-users can test competing structural hypotheses without baking a specific
-model into the shared dataset.
+\item Extracts unrestricted per-group FIML-saturated means and covariances (by fitting a
+multi-group OpenMx FIML saturated model when given raw data, or via
+\code{\link[OpenMx:mxRefModels]{OpenMx::mxRefModels()}} when given a structural model) so downstream users can
+reproduce reported analyses and test competing structural hypotheses without
+baking a specific biometric model into the shared dataset.
 \item Shuffles the observed row-wise missingness mask independently per group,
 preserving exact marginal and pairwise observation counts while destroying
 original row ordering.
@@ -150,23 +193,139 @@ reproduces published fit statistics and parameter estimates closely.
 for a stochastic parametric draw from the fitted multi-group model.
 }
 }
+\section{Choosing Between Raw/Saturated Data and Model-Implied Data}{
+
+When sharing twin data alongside a manuscript, choose your generation target deliberately:
+\itemize{
+\item \strong{Raw \code{mzData}/\code{dzData} or fitted model \code{x} with \code{source = "saturated"} (default, recommended for open-science sharing):}
+Estimates unrestricted per-group FIML-saturated means and covariances (the complete
+normal-theory sufficient statistics of the observed data) and pairs them with a
+randomly permuted copy of the observed missingness mask. No biometric constraint
+(ACE, ADE, Common Pathway, Independent Pathway) is imposed on the shared moments,
+so independent readers can reproduce your primary model, test competing structural
+models, and compute valid likelihood-ratio tests against the saturated baseline.
+Passing raw \code{mzData}/\code{dzData} directly is equivalent to passing a fitted model \code{x}
+with \code{source = "saturated"}, except that passing \code{x} also enables \code{verifyModel = TRUE}
+to automatically refit \code{x} on the synthetic data and report parameter recovery in
+\verb{$modelComparison}. Set \code{equateTwins = TRUE} (optionally with \code{swapTwins = TRUE})
+when twin-1/twin-2 ordering is arbitrary and you want twin-symmetric sufficient statistics.
+\item \strong{Model-implied moments (\code{x = fittedModel}, \code{source = "model"}):}
+Generates synthetic data from the fitted structural model's own expected means and
+covariances rather than the saturated data moments. Use \code{source = "model"} for
+teaching examples, simulation/power studies, or demonstrating an idealized
+theoretical structure—\strong{not} as a primary archival dataset for peer review, because
+observed misfit is erased and alternative structural models are artificially
+disadvantaged relative to the generating model.
+\item \strong{Exact moment matching (\code{empirical = TRUE}) vs. stochastic draws (\code{empirical = FALSE}):}
+Use \code{empirical = TRUE} (default) for archival open-science sharing so refitted models
+closely match published fit indices and parameter estimates. Use \code{empirical = FALSE}
+(delegating to \code{\link[OpenMx:mxGenerateData]{OpenMx::mxGenerateData()}}) when sampling variability across replicate
+draws is wanted (e.g., Monte Carlo power or bootstrap teaching exercises).
+}
+}
+
+\section{End-to-End ResearchBox Workflow}{
+
+ResearchBox (\url{https://researchbox.org/}) archives data, code, materials, and
+preregistrations with persistent URLs (\verb{https://researchbox.org/<ID>}) backed up to
+Zenodo and the Internet Archive, plus anonymized peer-review links
+(\verb{https://researchbox.org/<ID>&PEER_REVIEW_passcode=<PASSCODE>}). ResearchBox
+currently offers a read/metadata API for archived boxes rather than a programmatic
+upload API, so box creation and file upload are performed in the browser.
+
+Recommended workflow (also provided as a runnable end-to-end script at
+\code{system.file("extdata", "demo_researchbox_synthetic_twin.R", package = "umx")}):
+\enumerate{
+\item \strong{Generate and verify locally:} Run \code{umx_make_synthetic_twin_data()} with
+\code{source = "saturated"}, \code{verifyModel = TRUE} (when supplying a fitted model \code{x}),
+and \code{outDir = "researchbox_bundle"}. Inspect \verb{$fidelity}, \verb{$modelComparison},
+and \verb{$privacy} (checking for rare missingness patterns or low DCR).
+\item \strong{Create the ResearchBox and tag its ID in your script:} Open
+\url{https://researchbox.org/} (or call with \code{openBox = TRUE}), sign in via
+passwordless email login (shared with AsPredicted), click \strong{CREATE}, and copy the
+numeric box ID (and optional peer-review passcode for masked journal review).
+Store \verb{researchboxID = <ID>} (and \code{researchboxPasscode = "<PASSCODE>"}) near the
+top of your manuscript R script so future runs stay linked to the box.
+\item \strong{Stamp final URLs and open the box:} Re-run \code{umx_make_synthetic_twin_data()}
+with \code{researchboxID} (and optional \code{researchboxPasscode}) set. This stamps the
+final URL into \verb{<prefix>_README.md} and \verb{<prefix>_manuscript_statement.txt}.
+Pass \code{openBox = TRUE} interactively to open \verb{https://researchbox.org/<ID>} in
+your browser with the local upload checklist printed in the console.
+\item \strong{Upload and tag in the ResearchBox Bingo Table:} Drag and drop the exported
+files into ResearchBox and tag them:
+\itemize{
+\item \strong{Data:} \verb{<prefix>_data.csv}, \verb{<prefix>_<GROUP>_cov.csv}, \verb{_cor.csv},
+\verb{_means.csv}, \verb{_pairwiseN.csv}, \verb{<prefix>_missing_patterns.csv}, and
+\verb{<prefix>_codebook.csv} (attach \verb{<prefix>_codebook.csv} to satisfy
+ResearchBox's required dataset codebook/variable description).
+\item \strong{Code:} \verb{<prefix>_verify_cov.R} and your manuscript analysis script.
+\item \strong{Data or Materials:} \verb{<prefix>_README.md}.
+}
+\item \strong{Check ResearchBox's automated PII scan:} ResearchBox automatically scans
+uploaded datasets for personal identifiers (e.g., phone numbers, Prolific IDs,
+IP addresses) and code files for author names or email addresses. Confirm that
+your synthetic CSV and analysis script pass cleanly before sharing or publishing.
+}
+}
+
+\section{Manuscript Data Availability Statement}{
+
+Every call populates \verb{$manuscriptText} (and writes \verb{<prefix>_manuscript_statement.txt}
+when \code{outDir} is set) with a ready-to-paste \emph{Transparency and Openness} / \emph{Data Availability}
+paragraph containing exact group sizes, generation settings, achieved FIML moment
+fidelity bounds, Distance to Closest Record privacy metrics, and the formatted
+ResearchBox URL (plus anonymized peer-review URL when \code{researchboxPasscode} is given).
+Print it to the console with \code{cat(syn$manuscriptText, "\\n")}.
+}
+
 \examples{
 \dontrun{
 data(twinData)
 mz = subset(twinData, zygosity == "MZFF")
 dz = subset(twinData, zygosity == "DZFF")
 m1 = umxACE(selDVs = c("wt", "bmi"), sep = "", mzData = mz, dzData = dz)
-syn = umx_make_synthetic_twin_data(m1, seed = 42, verifyModel = TRUE)
+
+# Recommended for open-science sharing: saturated moments + model verification
+syn = umx_make_synthetic_twin_data(
+  m1, seed = 42, verifyModel = TRUE,
+  outDir = tempdir(), prefix = "twin_share",
+  researchboxID = 1234, researchboxPasscode = "EXAMPLE"
+)
 syn
-# Or directly from raw data with export bundle:
+cat(syn$manuscriptText, "\n")
+
+# Or directly from a combined data.frame: leaving MZ = NULL, DZ = NULL
+# synthesizes every zygosity level (MZFF, MZMM, DZFF, DZMM, DZOS) separately:
+syn5 = umx_make_synthetic_twin_data(
+  data = twinData, selDVs = c("wt", "bmi"), sep = "",
+  zyg = "zygosity", seed = 42
+)
+
+# Or directly from raw mzData / dzData (and open ResearchBox in browser):
 syn2 = umx_make_synthetic_twin_data(
   mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "",
-  seed = 42, outDir = tempdir(), prefix = "twin_share"
+  seed = 42, outDir = tempdir(), prefix = "twin_raw_share",
+  researchboxID = 1234, openBox = FALSE
 )
+
+# Copy the bundled end-to-end ResearchBox demo script into getwd() before
+# editing (never edit the package copy returned by system.file()):
+demoSrc = system.file(
+  "extdata", "demo_researchbox_synthetic_twin.R", package = "umx"
+)
+demoCopy = file.path(getwd(), "my_researchbox_synthetic_twin.R")
+file.copy(demoSrc, demoCopy, overwrite = FALSE)
+file.edit(demoCopy)
+# Or run the bundled template read-only without copying:
+# source(demoSrc)
 }
 }
 \references{
-\url{https://github.com/tbates/umx}, \url{https://tbates.github.io}
+\itemize{
+\item Bates, T. C., Maes, H., & Neale, M. C. (2019). umx: Twin and Path-Based Structural Equation Modeling in R. \emph{Twin Research and Human Genetics}, 22(1), 27-41. \url{https://doi.org/10.1017/thg.2019.2}
+\item ResearchBox open-science repository: \url{https://researchbox.org/}
+\item \url{https://github.com/tbates/umx}, \url{https://tbates.github.io}
+}
 }
 \seealso{
 \itemize{

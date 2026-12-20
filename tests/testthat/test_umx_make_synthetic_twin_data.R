@@ -307,6 +307,7 @@ test_that("export bundle writes all CSV/README/R files and _verify_cov.R execute
 
 	expectedFiles = c(
 		"twin_test_data.csv",
+		"twin_test_codebook.csv",
 		"twin_test_MZ_cov.csv",
 		"twin_test_MZ_cor.csv",
 		"twin_test_MZ_means.csv",
@@ -317,6 +318,7 @@ test_that("export bundle writes all CSV/README/R files and _verify_cov.R execute
 		"twin_test_DZ_pairwiseN.csv",
 		"twin_test_missing_patterns.csv",
 		"twin_test_verify_cov.R",
+		"twin_test_manuscript_statement.txt",
 		"twin_test_README.md"
 	)
 	for (f in expectedFiles) {
@@ -371,4 +373,299 @@ test_that("clean errors are raised on definition variables and non-numeric/facto
 		umx_make_synthetic_twin_data(mzData = mzOrd, dzData = dzOrd, selDVs = "wt", sep = "", tryHard = "no"),
 		"continuous"
 	)
+})
+
+
+test_that("ResearchBox ID/passcode, codebook, manuscriptText, and print method work cleanly", {
+	data(twinData)
+	mz = subset(twinData, zygosity == "MZFF", select = c("wt1", "wt2", "bmi1", "bmi2"))
+	dz = subset(twinData, zygosity == "DZFF", select = c("wt1", "wt2", "bmi1", "bmi2"))
+	mz = mz[stats::complete.cases(mz), ][seq_len(100L), ]
+	dz = dz[stats::complete.cases(dz), ][seq_len(100L), ]
+
+	outDir = tempfile("umx_rb_bundle_")
+	on.exit(unlink(outDir, recursive = TRUE), add = TRUE)
+
+	# Numeric ID + peer-review passcode
+	synRb = umx_make_synthetic_twin_data(
+		mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "",
+		seed = 701L, outDir = outDir, prefix = "rb_test",
+		researchboxID = 4673L, researchboxPasscode = "RQMBDA",
+		openBox = FALSE, tryHard = "no"
+	)
+	expect_equal(synRb$researchbox$id, "4673")
+	expect_equal(synRb$researchbox$passcode, "RQMBDA")
+	expect_equal(synRb$researchbox$url, "https://researchbox.org/4673")
+	expect_equal(synRb$researchbox$reviewUrl, "https://researchbox.org/4673&PEER_REVIEW_passcode=RQMBDA")
+	expect_false(synRb$researchbox$hasUploadAPI)
+	expect_true(length(synRb$researchbox$uploadSteps) >= 5L)
+
+	# Manuscript statement carries exact counts, URL, and peer-review link
+	expect_true(grepl("200 twin pairs", synRb$manuscriptText, fixed = TRUE))
+	expect_true(grepl("https://researchbox.org/4673", synRb$manuscriptText, fixed = TRUE))
+	expect_true(grepl("PEER_REVIEW_passcode=RQMBDA", synRb$manuscriptText, fixed = TRUE))
+
+	# Named syn$files entries and settings$prefix match exported paths
+	expect_equal(synRb$settings$prefix, "rb_test")
+	expect_equal(unname(synRb$files["data"]), file.path(outDir, "rb_test_data.csv"))
+	expect_equal(unname(synRb$files["codebook"]), file.path(outDir, "rb_test_codebook.csv"))
+	expect_equal(unname(synRb$files["verify"]), file.path(outDir, "rb_test_verify_cov.R"))
+	expect_equal(unname(synRb$files["statement"]), file.path(outDir, "rb_test_manuscript_statement.txt"))
+	expect_equal(unname(synRb$files["readme"]), file.path(outDir, "rb_test_README.md"))
+
+	# Codebook CSV and manuscript statement file written cleanly
+	cb = utils::read.csv(synRb$files["codebook"], stringsAsFactors = FALSE)
+	expect_equal(nrow(cb), 6L)
+	expect_equal(cb$variable, c("famID", "zygosity", "wt1", "bmi1", "wt2", "bmi2"))
+	expect_equal(cb$role, c("id", "group", "manifest", "manifest", "manifest", "manifest"))
+
+	stmtLines = readLines(file.path(outDir, "rb_test_manuscript_statement.txt"))
+	expect_equal(paste(stmtLines, collapse = "\n"), synRb$manuscriptText)
+
+	readmeText = paste(readLines(file.path(outDir, "rb_test_README.md")), collapse = "\n")
+	expect_true(grepl("ResearchBox #4673", readmeText, fixed = TRUE))
+	expect_true(grepl("rb_test_codebook.csv", readmeText, fixed = TRUE))
+	expect_true(grepl("Bingo Table", readmeText, fixed = TRUE))
+
+	# print() displays ResearchBox URL and manuscriptText hint
+	printed = paste(utils::capture.output(print(synRb)), collapse = "\n")
+	expect_true(grepl("ResearchBox: #4673", printed, fixed = TRUE))
+	expect_true(grepl("PEER_REVIEW_passcode=RQMBDA", printed, fixed = TRUE))
+	expect_true(grepl("$manuscriptText", printed, fixed = TRUE))
+
+	# URL and #ID normalization
+	synUrl = umx_make_synthetic_twin_data(
+		mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "",
+		seed = 702L, researchboxID = "https://researchbox.org/8852/", tryHard = "no"
+	)
+	expect_equal(synUrl$researchbox$id, "8852")
+	expect_equal(synUrl$researchbox$url, "https://researchbox.org/8852")
+
+	synHash = umx_make_synthetic_twin_data(
+		mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "",
+		seed = 703L, researchboxID = "#5544", tryHard = "no"
+	)
+	expect_equal(synHash$researchbox$id, "5544")
+
+	# Placeholder when researchboxID = NULL
+	synNoId = umx_make_synthetic_twin_data(
+		mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "",
+		seed = 704L, tryHard = "no"
+	)
+	expect_null(synNoId$researchbox$id)
+	expect_equal(synNoId$researchbox$url, "https://researchbox.org/")
+	expect_true(grepl("[https://researchbox.org/<ID>]", synNoId$manuscriptText, fixed = TRUE))
+
+	# Validation checks: bad ID, bad openBox, passcode without ID
+	expect_error(
+		umx_make_synthetic_twin_data(mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "", researchboxID = "abc", tryHard = "no"),
+		"numeric ResearchBox ID"
+	)
+	expect_error(
+		umx_make_synthetic_twin_data(mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "", openBox = "yes", tryHard = "no"),
+		"openBox must be TRUE or FALSE"
+	)
+	expect_warning(
+		umx_make_synthetic_twin_data(mzData = mz, dzData = dz, selDVs = c("wt", "bmi"), sep = "", researchboxPasscode = "ABC123", tryHard = "no"),
+		"without researchboxID"
+	)
+})
+
+
+test_that("data with MZ = NULL, DZ = NULL auto-splits all zygosity levels and preserves subgroup and pooled moments", {
+	data(twinData)
+	subDf = twinData[, c("zygosity", "zyg", "wt1", "wt2", "bmi1", "bmi2")]
+	subDf = subDf[stats::complete.cases(subDf), ]
+	keepIdx = integer(0)
+	expectedLevels = c("MZFF", "MZMM", "DZFF", "DZMM", "DZOS")
+	for (lvl in expectedLevels) {
+		lvlIdx = which(subDf$zygosity == lvl)
+		keepIdx = c(keepIdx, lvlIdx[seq_len(min(80L, length(lvlIdx)))])
+	}
+	fiveDf = subDf[keepIdx, ]
+	fiveDf$zygosity = factor(fiveDf$zygosity, levels = expectedLevels)
+
+	# 1. Default MZ = NULL, DZ = NULL synthesizes all 5 levels in factor level order
+	outDir5 = tempfile("umx_synth_5grp_")
+	on.exit(unlink(outDir5, recursive = TRUE), add = TRUE)
+	syn5 = umx_make_synthetic_twin_data(
+		data = fiveDf, selDVs = c("wt", "bmi"), sep = "",
+		zyg = "zygosity", seed = 801L, outDir = outDir5, prefix = "five_grp", tryHard = "no"
+	)
+	expect_equal(names(syn5$groups), expectedLevels)
+	expect_equal(names(syn5$sufficientStats), expectedLevels)
+	expect_equal(syn5$fidelity$group, expectedLevels)
+	expect_equal(nrow(syn5$data), nrow(fiveDf))
+	expect_true(all(syn5$fidelity$converged))
+	expect_true(all(syn5$fidelity$maxMeanDiff < 1e-10))
+	expect_true(all(syn5$fidelity$maxCovDiff < 1e-10))
+	expect_true(all(syn5$fidelity$maxCorDiff < 1e-10))
+
+	# 2. Law of total covariance: pooling MZFF+MZMM and DZFF+DZMM+DZOS matches pooled real moments and umxACE
+	selVars = c("wt1", "bmi1", "wt2", "bmi2")
+	realMzPool = subset(fiveDf, zygosity %in% c("MZFF", "MZMM"))[, selVars]
+	realDzPool = subset(fiveDf, zygosity %in% c("DZFF", "DZMM", "DZOS"))[, selVars]
+	synMzPool = subset(syn5$data, zygosity %in% c("MZFF", "MZMM"))[, selVars]
+	synDzPool = subset(syn5$data, zygosity %in% c("DZFF", "DZMM", "DZOS"))[, selVars]
+	expect_lt(max(abs(colMeans(synMzPool) - colMeans(realMzPool))), 1e-10)
+	expect_lt(max(abs(colMeans(synDzPool) - colMeans(realDzPool))), 1e-10)
+	expect_lt(max(abs(stats::cov(synMzPool) - stats::cov(realMzPool))), 1e-10)
+	expect_lt(max(abs(stats::cov(synDzPool) - stats::cov(realDzPool))), 1e-10)
+
+	mPoolReal = umxACE(selDVs = c("wt", "bmi"), sep = "", mzData = realMzPool, dzData = realDzPool, tryHard = "no")
+	mPoolSynth = umxACE(selDVs = c("wt", "bmi"), sep = "", mzData = synMzPool, dzData = synDzPool, tryHard = "no")
+	expect_lt(abs(summary(mPoolSynth)$Minus2LogLikelihood - summary(mPoolReal)$Minus2LogLikelihood), 1e-4)
+
+	# 3. Exported 5-group verify script runs cleanly
+	oldWd = getwd()
+	on.exit(setwd(oldWd), add = TRUE)
+	setwd(outDir5)
+	env5 = new.env(parent = globalenv())
+	sys.source("five_grp_verify_cov.R", envir = env5)
+	expect_equal(env5$satCovModel@output$status$code, 0L)
+	expect_equal(names(env5$satCovModel@submodels), expectedLevels)
+	setwd(oldWd)
+
+	# 4. Stochastic mode (empirical = FALSE) works across all 5 groups
+	syn5Stoch = umx_make_synthetic_twin_data(
+		data = fiveDf, selDVs = c("wt", "bmi"), sep = "",
+		zyg = "zygosity", empirical = FALSE, seed = 802L, tryHard = "no"
+	)
+	expect_equal(names(syn5Stoch$groups), expectedLevels)
+	expect_equal(nrow(syn5Stoch$data), nrow(fiveDf))
+
+	# 5. Numeric zygosity codes (1:5) sanitize OpenMx submodel names cleanly and pass verify_cov.R
+	outDirNum = tempfile("umx_synth_numzyg_")
+	on.exit(unlink(outDirNum, recursive = TRUE), add = TRUE)
+	synNum = umx_make_synthetic_twin_data(
+		data = fiveDf, selDVs = c("wt", "bmi"), sep = "",
+		zyg = "zyg", seed = 803L, outDir = outDirNum, prefix = "num_zyg", tryHard = "no"
+	)
+	expect_equal(sort(names(synNum$groups)), c("1", "2", "3", "4", "5"))
+	expect_true(all(synNum$fidelity$maxCovDiff < 1e-10))
+	setwd(outDirNum)
+	envNum = new.env(parent = globalenv())
+	sys.source("num_zyg_verify_cov.R", envir = envNum)
+	expect_equal(envNum$satCovModel@output$status$code, 0L)
+	setwd(oldWd)
+
+	# 6. Edge-case validation: partial MZ/DZ, dropped NA zygosity, too-small subgroup, unmatched MZ/DZ
+	expect_error(
+		umx_make_synthetic_twin_data(data = fiveDf, selDVs = c("wt", "bmi"), sep = "", MZ = "MZFF", DZ = NULL, tryHard = "no"),
+		"Supply both"
+	)
+	expect_error(
+		umx_make_synthetic_twin_data(data = fiveDf, selDVs = c("wt", "bmi"), sep = "", MZ = NULL, DZ = "DZFF", tryHard = "no"),
+		"Supply both"
+	)
+	expect_error(
+		umx_make_synthetic_twin_data(data = fiveDf, selDVs = c("wt", "bmi"), sep = "", MZ = "NOPE", DZ = "DZFF", tryHard = "no"),
+		"Observed levels"
+	)
+
+	naDf = fiveDf
+	naDf$zygosity[c(1L, 2L)] = NA
+	synNa = expect_warning(
+		umx_make_synthetic_twin_data(
+			data = naDf, selDVs = c("wt", "bmi"), sep = "",
+			zyg = "zygosity", seed = 804L, tryHard = "no"
+		),
+		"Dropped 2 row"
+	)
+	expect_equal(nrow(synNa$data), nrow(fiveDf) - 2L)
+
+	tinyDf = rbind(
+		fiveDf[fiveDf$zygosity == "MZFF", ],
+		fiveDf[fiveDf$zygosity == "DZOS", ][seq_len(3L), ]
+	)
+	expect_error(
+		umx_make_synthetic_twin_data(data = tinyDf, selDVs = c("wt", "bmi"), sep = "", zyg = "zygosity", tryHard = "no"),
+		"excluding small/unknown levels"
+	)
+})
+
+
+test_that("groups parameter filters out unknown/NA zygosity levels and high-dimensional k > 16 EM fast path works", {
+	data(twinData)
+	subDf = twinData[, c("zygosity", "wt1", "wt2", "bmi1", "bmi2")]
+	subDf = subDf[stats::complete.cases(subDf), ]
+	expectedLevels = c("MZFF", "MZMM", "DZFF", "DZMM", "DZOS")
+	keepIdx = integer(0)
+	for (lvl in expectedLevels) {
+		lvlIdx = which(subDf$zygosity == lvl)
+		keepIdx = c(keepIdx, lvlIdx[seq_len(60L)])
+	}
+	dfWithUnknown = subDf[keepIdx, ]
+	dfWithUnknown$zygosity = as.character(dfWithUnknown$zygosity)
+	unkRows = dfWithUnknown[seq_len(3L), ]
+	unkRows$zygosity = "unknown"
+	naRows = dfWithUnknown[seq_len(2L), ]
+	naRows$zygosity = NA_character_
+	dfWithUnknown = rbind(dfWithUnknown, unkRows, naRows)
+
+	# Explicitly filtering via groups excludes "unknown" and NA cleanly and honors requested order
+	customOrder = c("DZOS", "DZMM", "DZFF", "MZMM", "MZFF")
+	synFilt = umx_make_synthetic_twin_data(
+		data = dfWithUnknown, selDVs = c("wt", "bmi"), sep = "",
+		zyg = "zygosity", groups = customOrder, seed = 901L, tryHard = "no"
+	)
+	expect_equal(names(synFilt$groups), customOrder)
+	expect_equal(nrow(synFilt$data), 300L)
+	expect_false("unknown" %in% synFilt$data$zygosity)
+	expect_true(all(synFilt$fidelity$maxCovDiff < 1e-10))
+
+	# Validation errors for groups combined with MZ/DZ or missing requested group
+	expect_error(
+		umx_make_synthetic_twin_data(
+			data = dfWithUnknown, selDVs = c("wt", "bmi"), sep = "",
+			zyg = "zygosity", MZ = "MZFF", DZ = "DZFF", groups = c("MZFF", "DZFF"), tryHard = "no"
+		),
+		"not both"
+	)
+	expect_error(
+		umx_make_synthetic_twin_data(
+			data = dfWithUnknown, selDVs = c("wt", "bmi"), sep = "",
+			zyg = "zygosity", groups = c("MZFF", "BOGUS"), tryHard = "no"
+		),
+		"not found"
+	)
+
+	# High-dimensional EM fast path (k = 20 manifest variables > 16 threshold) with missingness
+	set.seed(902L)
+	nVarHi = 10L
+	kHi = 2L * nVarHi
+	selDVsHi = paste0("x", seq_len(nVarHi))
+	selVarsHi = c(paste0(selDVsHi, "_T1"), paste0(selDVsHi, "_T2"))
+	covHi = diag(kHi) * 0.6 + 0.4
+	mzHi = as.data.frame(umx_make_raw_from_cov(covHi, n = 90L, means = seq_len(kHi) * 0.1, varNames = selVarsHi))
+	dzHi = as.data.frame(umx_make_raw_from_cov(covHi * 0.8 + diag(kHi) * 0.2, n = 90L, means = seq_len(kHi) * 0.1, varNames = selVarsHi))
+	mzHi[seq_len(12L), (nVarHi + 1L):kHi] = NA_real_
+	dzHi[seq_len(12L), (nVarHi + 1L):kHi] = NA_real_
+
+	outDirHi = tempfile("umx_synth_hi_")
+	on.exit(unlink(outDirHi, recursive = TRUE), add = TRUE)
+	synHi = umx_make_synthetic_twin_data(
+		mzData = mzHi, dzData = dzHi, selDVs = selDVsHi, sep = "_T",
+		seed = 903L, outDir = outDirHi, prefix = "hi_dim", tryHard = "no"
+	)
+	expect_true(all(synHi$fidelity$converged))
+	expect_true(all(synHi$fidelity$maxMeanDiff < 1e-4))
+	expect_true(all(synHi$fidelity$maxCovDiff < 1e-4))
+
+	# Stochastic draw via mxGenerateData also works on EM-populated satModel
+	synHiStoch = umx_make_synthetic_twin_data(
+		mzData = mzHi, dzData = dzHi, selDVs = selDVsHi, sep = "_T",
+		empirical = FALSE, seed = 904L, tryHard = "no"
+	)
+	expect_equal(nrow(synHiStoch$groups$MZ), 90L)
+	expect_equal(ncol(synHiStoch$groups$MZ), kHi)
+
+	# Standalone verify_cov.R uses useOptimizer = FALSE for k > 16 and runs cleanly
+	oldWd = getwd()
+	on.exit(setwd(oldWd), add = TRUE)
+	setwd(outDirHi)
+	envHi = new.env(parent = globalenv())
+	sys.source("hi_dim_verify_cov.R", envir = envHi)
+	expect_true(is.finite(summary(envHi$satCovModel)$Minus2LogLikelihood))
+	setwd(oldWd)
 })
