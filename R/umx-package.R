@@ -251,13 +251,14 @@ utils::globalVariables(c(
 	"x1", "y1", "y2", "dose", "value", "freq", "Frequency", 
 	
 	# Used in umxGxE
-    "DefT1", "DefT2", "top.betaCoTwin", "top.betaSelf",
+    "DefT1", "DefT2", "top.interceptMZ", "top.interceptDZ", "top.betaSelfMZ", "top.betaCoTwinMZ", "top.betaSelfDZ", "top.betaCoTwinDZ",
 
 	# Used in umxGxEbiv
+	"dzCr",
 	"mod1", "mod2", 
 	"Adz", "Amz",
-	"PsAdz"    , "PsAmz"    , "PsC", 
-	"top.PsAdz", "top.PsAmz", "top.PsC",
+	"PsAdz"    , "PsAmz"    , "PsCmz"    , "PsCdz",
+	"top.PsAdz", "top.PsAmz", "top.PsCmz", "top.PsCdz",
 	"chA", "chC", "chE", 
 	"top.a11", "top.a21", "top.a22", 
 	"top.c11", "top.c21", "top.c22", 

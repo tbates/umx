@@ -11,6 +11,36 @@
 #' Estimated main effects (\code{a}, \code{c}, \code{e}) and moderation slopes
 #' (\code{am}, \code{cm}, \code{em}) live on the \code{top} submodel.
 #'
+#' @details
+#' **Means model for shared vs. discordant moderators:**
+#' When twin 1 and twin 2 always share the moderator (\code{M1 == M2} in both MZ and DZ
+#' pairs, e.g. family SES or twin age), the means model includes a shared intercept plus
+#' linear and quadratic effects of the moderator (\code{intercept}, \code{betaLin},
+#' \code{betaQuad}; 9 free parameters total, Purcell 2002).
+#'
+#' When twins can differ on the moderator (\code{M1 != M2} in either MZ or DZ pairs),
+#' \code{umxGxE} fits the extended univariate moderation model of van der Sluis, Posthuma,
+#' & Dolan (2012, Eqs. 6-9), regressing each twin's trait on both their own and their
+#' co-twin's moderator with **separate** MZ and DZ intercepts and regression weights
+#' (\code{interceptMZ}, \code{betaSelfMZ}, \code{betaCoTwinMZ}, \code{interceptDZ},
+#' \code{betaSelfDZ}, \code{betaCoTwinDZ}; 12 free parameters total). Estimating separate
+#' MZ and DZ means parameters is required whenever either the moderator or the
+#' moderator-trait covariance is heritable; equating them across zygosity can inflate false
+#' positives on moderation paths. If the moderator is identical within one zygosity group
+#' only (for example, a genetic score with \code{M1 == M2} in MZ pairs and \code{M1 != M2}
+#' in DZ pairs), the collinear co-twin slope in the concordant group is fixed to 0 for
+#' identification (11 free parameters). Note that if the covariance between moderator and
+#' trait is itself moderated, use [umxGxEbiv()] rather than the extended univariate model.
+#' To test whether MZ and DZ means parameters can be equated, equate their labels with
+#' [umxModify()].
+#'
+#' For binary dependent variables, the intercept (or \code{interceptMZ} when \code{M1 != M2})
+#' is fixed to 0 to identify the shared threshold, while the moderator slopes (and
+#' \code{interceptDZ} when \code{M1 != M2}) are freely estimated on the latent liability scale.
+#' Centering and scaling the moderator is recommended for binary outcomes because the variance
+#' constraint \code{V == 1} applies at \code{M = 0} and large unscaled \code{M^2} values can
+#' cause numerical ill-conditioning.
+#'
 #' The following figure shows the GxE model as a path diagram:
 #'
 #' \if{html}{\figure{GxE.png}{options: style="width: 50\%;" alt="Figure: GxE.png"}}
@@ -61,9 +91,12 @@
 #' @param optimizer Optionally set the optimizer (default NULL does nothing)
 #' @return - GxE [OpenMx::mxModel()]
 #' @export
-#' @seealso [umx_make_GxE_data()], [umxGxE_window()], [umxReduce()], [umxSummary()]
+#' @seealso [umxGxEbiv()], [umx_make_GxE_data()], [umxGxE_window()], [umxReduce()], [umxSummary()]
 #' @family Twin Modeling Functions
-#' @references Purcell, S. (2002). Variance components models for gene-environment interaction in twin analysis. *Twin Research*, **6**, 554-571. \doi{10.1375/twin.5.6.554}
+#' @references
+#' Purcell, S. (2002). Variance components models for gene-environment interaction in twin analysis. *Twin Research*, **6**, 554-571. \doi{10.1375/twin.5.6.554}
+#'
+#' van der Sluis, S., Posthuma, D., & Dolan, C. V. (2012). A note on false positives and power in G x E modelling of twin data. *Behavior Genetics*, **42**, 170-186. \doi{10.1007/s10519-011-9480-3}
 #' @examples
 #' \dontrun{
 #' require(umx)
@@ -193,10 +226,7 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 	isOrd    = isTRUE(colTypes$isOrd[1])
 	isFactor = isTRUE(colTypes$isFactor[1])
 
-	obsMean   = mean(umx_means(mzData[, selDVs, drop = FALSE], ordVar = 0, na.rm = TRUE))
 	nVar      = length(selDVs)/nSib; # number of dependent variables ** per INDIVIDUAL ( so times-2 for a family)**
-	rawVar    = umx_var(mzData[, selDVs, drop = FALSE], format = "diag", ordVar = 1, use = "pairwise.complete.obs", strict = FALSE)[1]
-	startMain = sqrt(c(.8, .0 ,.6) * rawVar)	
 	umx_check(!umx_is_cov(dzData, boolean = TRUE), "stop", "data must be raw for gxe")
 	
 	# drop unused variables
@@ -205,13 +235,124 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 	
 	mzData = xmu_data_missing(mzData, selVars = c(selDefs, fullCovs), sep = NULL, dropMissingDef = dropMissingDef, hint= "mzData")
 	dzData = xmu_data_missing(dzData, selVars = c(selDefs, fullCovs), sep = NULL, dropMissingDef = dropMissingDef, hint= "dzData")
-	
+
+	obsMean   = mean(umx_means(rbind(mzData[, selDVs, drop = FALSE], dzData[, selDVs, drop = FALSE]), ordVar = 0, na.rm = TRUE))
+	rawVar    = mean(umx_var(rbind(mzData[, selDVs, drop = FALSE], dzData[, selDVs, drop = FALSE]), format = "diag", ordVar = 1, use = "pairwise.complete.obs", strict = FALSE), na.rm = TRUE)
+	if(!is.finite(rawVar) || rawVar <= 0) rawVar = 1
+
 	# =====================================
 	# = DO T1 and T2 share the moderator? =
 	# =====================================
-	bModeratorsIdentical = all(mzData[, selDefs[1]] == mzData[, selDefs[2]])
-	if(!bModeratorsIdentical){
-		message("Twins do not share the moderator... I will regress both twin's moderator from each twin, but you need to check this doesn't violate assumptions")
+	bMZIdentical = isTRUE(all(mzData[, selDefs[1]] == mzData[, selDefs[2]]))
+	bDZIdentical = isTRUE(all(dzData[, selDefs[1]] == dzData[, selDefs[2]]))
+	bModeratorsIdentical = bMZIdentical && bDZIdentical
+
+	# =====================================================================
+	# = Data-informed means starts and residualized Falconer ACE/ADE starts =
+	# =====================================================================
+	if(bModeratorsIdentical){
+		startsShared = c(intercept = ifelse(isBin, 0, obsMean), lin = 0, quad = 0)
+		if(!isFactor){
+			yAll = c(mzData[, selDVs[1]], mzData[, selDVs[2]], dzData[, selDVs[1]], dzData[, selDVs[2]])
+			mAll = c(mzData[, selDefs[1]], mzData[, selDefs[2]], dzData[, selDefs[1]], dzData[, selDefs[2]])
+			keep = is.finite(yAll) & is.finite(mAll)
+			if(sum(keep) >= 4 && stats::var(mAll[keep]) > 0){
+				# Center internally for stable quadratic OLS, then transform back to raw M scale
+				mMu = mean(mAll[keep])
+				mC  = mAll[keep] - mMu
+				fit = try(stats::lm.fit(cbind(1, mC, mC^2), yAll[keep]), silent = TRUE)
+				if(!inherits(fit, "try-error") && all(is.finite(fit$coefficients))){
+					b0c = unname(fit$coefficients[1])
+					b1c = unname(fit$coefficients[2])
+					b2c = unname(fit$coefficients[3])
+					startsShared = c(
+						intercept = b0c - b1c * mMu + b2c * mMu^2,
+						lin       = b1c - 2 * b2c * mMu,
+						quad      = b2c
+					)
+				}
+			}
+		}
+	} else {
+		if(bMZIdentical && !bDZIdentical){
+			message("Twins share the moderator in MZ pairs but differ in DZ pairs (M1 != M2). Fitting the van der Sluis et al. (2012) extended univariate moderation model with separate MZ and DZ means (co-twin slope fixed to 0 in MZ for identification). If the moderator-trait covariance itself may be moderated, use umxGxEbiv().")
+		} else if(!bMZIdentical && bDZIdentical){
+			message("Twins differ on the moderator in MZ pairs but share it in DZ pairs (M1 != M2). Fitting the van der Sluis et al. (2012) extended univariate moderation model with separate MZ and DZ means (co-twin slope fixed to 0 in DZ for identification). If the moderator-trait covariance itself may be moderated, use umxGxEbiv().")
+		} else {
+			message("Twins do not share the moderator (M1 != M2). Fitting the van der Sluis et al. (2012) extended univariate moderation model with separate MZ and DZ intercept, self, and co-twin moderator regressions. If the moderator-trait covariance itself may be moderated, use umxGxEbiv().")
+		}
+		xmu_gxe_mean_starts = function(df, dvCols, defCols, identicalInGroup, defaultMean) {
+			fallback = c(intercept = defaultMean, self = 0, cotwin = 0)
+			if(isFactor){
+				return(c(intercept = 0, self = 0, cotwin = 0))
+			}
+			y = c(df[, dvCols[1]], df[, dvCols[2]])
+			mSelf = c(df[, defCols[1]], df[, defCols[2]])
+			if(identicalInGroup){
+				keep = is.finite(y) & is.finite(mSelf)
+				if(sum(keep) < 3 || stats::var(mSelf[keep]) == 0){
+					return(fallback)
+				}
+				fit = try(stats::lm.fit(cbind(1, mSelf[keep]), y[keep]), silent = TRUE)
+				if(inherits(fit, "try-error") || any(!is.finite(fit$coefficients))){
+					return(fallback)
+				}
+				return(c(intercept = unname(fit$coefficients[1]), self = unname(fit$coefficients[2]), cotwin = 0))
+			} else {
+				mCoTwin = c(df[, defCols[2]], df[, defCols[1]])
+				keep = is.finite(y) & is.finite(mSelf) & is.finite(mCoTwin)
+				if(sum(keep) < 4){
+					return(fallback)
+				}
+				fit = try(stats::lm.fit(cbind(1, mSelf[keep], mCoTwin[keep]), y[keep]), silent = TRUE)
+				if(inherits(fit, "try-error") || any(!is.finite(fit$coefficients))){
+					return(fallback)
+				}
+				return(c(intercept = unname(fit$coefficients[1]), self = unname(fit$coefficients[2]), cotwin = unname(fit$coefficients[3])))
+			}
+		}
+		obsMeanMZ = mean(umx_means(mzData[, selDVs, drop = FALSE], ordVar = 0, na.rm = TRUE))
+		obsMeanDZ = mean(umx_means(dzData[, selDVs, drop = FALSE], ordVar = 0, na.rm = TRUE))
+		if(!is.finite(obsMeanMZ)) obsMeanMZ = obsMean
+		if(!is.finite(obsMeanDZ)) obsMeanDZ = obsMean
+		startsMZ = xmu_gxe_mean_starts(mzData, selDVs, selDefs, bMZIdentical, obsMeanMZ)
+		startsDZ = xmu_gxe_mean_starts(dzData, selDVs, selDefs, bDZIdentical, obsMeanDZ)
+	}
+
+	if(isFactor){
+		# Non-saddle unit-variance starts so binary V[1,1] == 1 is feasible at start
+		startMain = sqrt(c(0.50, 0.20, 0.30))
+	} else {
+		# Residualize DV against moderator means starts, then solve Falconer moments for (dzAr, dzCr)
+		if(bModeratorsIdentical){
+			rMZ1 = mzData[, selDVs[1]] - (startsShared[["intercept"]] + startsShared[["lin"]] * mzData[, selDefs[1]] + startsShared[["quad"]] * mzData[, selDefs[1]]^2)
+			rMZ2 = mzData[, selDVs[2]] - (startsShared[["intercept"]] + startsShared[["lin"]] * mzData[, selDefs[2]] + startsShared[["quad"]] * mzData[, selDefs[2]]^2)
+			rDZ1 = dzData[, selDVs[1]] - (startsShared[["intercept"]] + startsShared[["lin"]] * dzData[, selDefs[1]] + startsShared[["quad"]] * dzData[, selDefs[1]]^2)
+			rDZ2 = dzData[, selDVs[2]] - (startsShared[["intercept"]] + startsShared[["lin"]] * dzData[, selDefs[2]] + startsShared[["quad"]] * dzData[, selDefs[2]]^2)
+		} else {
+			rMZ1 = mzData[, selDVs[1]] - (startsMZ[["intercept"]] + startsMZ[["self"]] * mzData[, selDefs[1]] + startsMZ[["cotwin"]] * mzData[, selDefs[2]])
+			rMZ2 = mzData[, selDVs[2]] - (startsMZ[["intercept"]] + startsMZ[["self"]] * mzData[, selDefs[2]] + startsMZ[["cotwin"]] * mzData[, selDefs[1]])
+			rDZ1 = dzData[, selDVs[1]] - (startsDZ[["intercept"]] + startsDZ[["self"]] * dzData[, selDefs[1]] + startsDZ[["cotwin"]] * dzData[, selDefs[2]])
+			rDZ2 = dzData[, selDVs[2]] - (startsDZ[["intercept"]] + startsDZ[["self"]] * dzData[, selDefs[2]] + startsDZ[["cotwin"]] * dzData[, selDefs[1]])
+		}
+		resVar = mean(c(stats::var(rMZ1, na.rm = TRUE), stats::var(rMZ2, na.rm = TRUE), stats::var(rDZ1, na.rm = TRUE), stats::var(rDZ2, na.rm = TRUE)), na.rm = TRUE)
+		if(!is.finite(resVar) || resVar <= 0) resVar = rawVar
+		rMZ = suppressWarnings(stats::cor(rMZ1, rMZ2, use = "complete.obs"))
+		rDZ = suppressWarnings(stats::cor(rDZ1, rDZ2, use = "complete.obs"))
+		denom = dzCr - dzAr
+		if(is.finite(rMZ) && is.finite(rDZ) && abs(denom) > 1e-6){
+			pC = (rDZ - dzAr * rMZ) / denom
+			pA = rMZ - pC
+			pE = 1 - rMZ
+			props = pmax(c(pA, pC, pE), 0.05)
+			props = props / sum(props)
+		} else {
+			props = c(0.45, 0.15, 0.40)
+		}
+		startMain = sqrt(props * resVar)
+	}
+	if(!is.na(lboundACE)){
+		startMain = pmax(startMain, lboundACE + 0.05)
 	}
 	
 	threshName = ifelse(isFactor, "top.threshMat", as.character(NA))
@@ -239,9 +380,6 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 			mxMatrix(name  = "I", "Iden", nrow = nVar, ncol = nVar),
 			mxAlgebra(name = "iSD", solve(sqrt(I * V)) ),
 
-			# Matrix & Algebra for intercept of the means vector
-			mxMatrix(name = "intercept", "Full", nrow = 1, ncol = nVar, free = !isBin, values = ifelse(isBin, 0, obsMean), labels = "mean"), # needs mods for multivariate!
-
 			if (nCov > 0) {
 				betaLabels = paste0(selCovs, "_b_Var1")
 				meansBetas = umxMatrix("meansBetas", "Full", nrow = nCov, ncol = nVar, free = TRUE, labels = betaLabels, values = 0, lbound = -2, ubound = 2)
@@ -249,17 +387,21 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 				meansBetas
 			},
 
-			# Matrice for moderated the means model (algebars in the data models)
+			# Matrices for moderated means model (algebras in the MZ and DZ submodels)
 			if(bModeratorsIdentical){
-				# Matrices for betas
 				list(
-					umxMatrix(name = "betaLin" , "Full", nrow = nVar, ncol = 1, free = !isBin, values = .0, labels = "lin11"),
-					umxMatrix(name = "betaQuad", "Full", nrow = nVar, ncol = 1, free = !isBin, values = .0, labels = "quad11")
+					mxMatrix(name = "intercept", "Full", nrow = 1, ncol = nVar, free = !isBin, values = ifelse(isBin, 0, startsShared[["intercept"]]), labels = "mean"), # needs mods for multivariate!
+					umxMatrix(name = "betaLin" , "Full", nrow = nVar, ncol = 1, free = TRUE, values = startsShared[["lin"]], labels = "lin11"),
+					umxMatrix(name = "betaQuad", "Full", nrow = nVar, ncol = 1, free = TRUE, values = startsShared[["quad"]], labels = "quad11")
 				)
 			}else{
 				list(
-					umxMatrix(name = "betaSelf"  , "Full", nrow = nVar, ncol = 1, free = !isBin, values = .0), 
-					umxMatrix(name = "betaCoTwin", "Full", nrow = nVar, ncol = 1, free = !isBin, values = .0)
+					mxMatrix(name = "interceptMZ", "Full", nrow = 1, ncol = nVar, free = !isBin, values = ifelse(isBin, 0, startsMZ[["intercept"]]), labels = "meanMZ"),
+					mxMatrix(name = "interceptDZ", "Full", nrow = 1, ncol = nVar, free = TRUE, values = ifelse(isBin, 0, startsDZ[["intercept"]]), labels = "meanDZ"),
+					umxMatrix(name = "betaSelfMZ"  , "Full", nrow = nVar, ncol = 1, free = TRUE, values = startsMZ[["self"]]),
+					umxMatrix(name = "betaCoTwinMZ", "Full", nrow = nVar, ncol = 1, free = !bMZIdentical, values = startsMZ[["cotwin"]]),
+					umxMatrix(name = "betaSelfDZ"  , "Full", nrow = nVar, ncol = 1, free = TRUE, values = startsDZ[["self"]]),
+					umxMatrix(name = "betaCoTwinDZ", "Full", nrow = nVar, ncol = 1, free = !bDZIdentical, values = startsDZ[["cotwin"]])
 				)
 			},
 			if(isBin){
@@ -297,16 +439,16 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 					)
 				}
 			}else{
-				# do lm(DV ~ self moderator + co-twin moderator)
+				# do lm(DV ~ self moderator + co-twin moderator) separately in MZ (van der Sluis et al., 2012, Eqs. 8-9)
 				if (nCov > 0) {
 					mxAlgebra(name = "expMean", cbind(
-						top.intercept + (top.betaSelf %*% DefT1) + (top.betaCoTwin %*% DefT2) + (T1DefVars %*% top.meansBetas),
-						top.intercept + (top.betaSelf %*% DefT2) + (top.betaCoTwin %*% DefT1) + (T2DefVars %*% top.meansBetas))
+						top.interceptMZ + (top.betaSelfMZ %*% DefT1) + (top.betaCoTwinMZ %*% DefT2) + (T1DefVars %*% top.meansBetas),
+						top.interceptMZ + (top.betaSelfMZ %*% DefT2) + (top.betaCoTwinMZ %*% DefT1) + (T2DefVars %*% top.meansBetas))
 					)
 				} else {
 					mxAlgebra(name = "expMean", cbind(
-						top.intercept + (top.betaSelf %*% DefT1) + (top.betaCoTwin %*% DefT2),
-						top.intercept + (top.betaSelf %*% DefT2) + (top.betaCoTwin %*% DefT1))
+						top.interceptMZ + (top.betaSelfMZ %*% DefT1) + (top.betaCoTwinMZ %*% DefT2),
+						top.interceptMZ + (top.betaSelfMZ %*% DefT2) + (top.betaCoTwinMZ %*% DefT1))
 					)
 				}
 			}
@@ -363,16 +505,16 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 					)
 				}
 			}else{
-				# do lm(DV ~ self moderator + co-twin moderator)
+				# do lm(DV ~ self moderator + co-twin moderator) separately in DZ (van der Sluis et al., 2012, Eqs. 8-9)
 				if (nCov > 0) {
 					mxAlgebra(name = "expMean", cbind(
-						top.intercept + (top.betaSelf %*% DefT1) + (top.betaCoTwin %*% DefT2) + (T1DefVars %*% top.meansBetas),
-						top.intercept + (top.betaSelf %*% DefT2) + (top.betaCoTwin %*% DefT1) + (T2DefVars %*% top.meansBetas))
+						top.interceptDZ + (top.betaSelfDZ %*% DefT1) + (top.betaCoTwinDZ %*% DefT2) + (T1DefVars %*% top.meansBetas),
+						top.interceptDZ + (top.betaSelfDZ %*% DefT2) + (top.betaCoTwinDZ %*% DefT1) + (T2DefVars %*% top.meansBetas))
 					)
 				} else {
 					mxAlgebra(name = "expMean", cbind(
-						top.intercept + (top.betaSelf %*% DefT1) + (top.betaCoTwin %*% DefT2),
-						top.intercept + (top.betaSelf %*% DefT2) + (top.betaCoTwin %*% DefT1))
+						top.interceptDZ + (top.betaSelfDZ %*% DefT1) + (top.betaCoTwinDZ %*% DefT2),
+						top.interceptDZ + (top.betaSelfDZ %*% DefT2) + (top.betaCoTwinDZ %*% DefT1))
 					)
 				}
 			}
