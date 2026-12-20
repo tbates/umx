@@ -61,7 +61,7 @@
 The underlying format is graphviz.
 If you use \code{umx_set_plot_format("graphviz")}, figures will open in a graphviz helper app (if installed).
 If file is set, we will try and open an app to handle rendering the resulting file.
-The commercial application \dQuote{OmniGraffle} is great for editing these images.
+We support OmniGraffle.app directly with \code{umx_set_plot_format("graffle")} (and \code{plot(..., format = "graffle")} for RAM/twin models).
 
 You may need to associate the \sQuote{.gv} extension with your app (if you use that rather than the browser).
 }

@@ -89,7 +89,7 @@
 
 If you use \code{umx_set_plot_format("graphviz")}, graphs will open in a graphviz helper app (if installed).
 
-The commercial application \dQuote{OmniGraffle} is great for editing these images.
+We support OmniGraffle.app directly with \code{format = "graffle"} (or \code{umx_set_plot_format("graffle")}).
 On unix and windows, \code{\link[=plot]{plot()}} will create a pdf and open it in your default pdf reader.
 
 If you use graphviz, we try and use that app, but YOU HAVE TO INSTALL IT!

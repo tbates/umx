@@ -210,6 +210,33 @@ xmu_graffle_is_near_zero <- function(label, numVal, style = "solid", threshold =
 	return(FALSE)
 }
 
+#' Parse a DOT edge color name or hex string into sRGB [0, 1] (internal)
+#'
+#' Maps standard umx selection-step colors (`"red"`, `"green"`, `"blue"`) to
+#' readable publication tones and falls back to `grDevices::col2rgb()` for any
+#' other R color name or `#RRGGBB` hex code.
+#'
+#' @param colName Character scalar color name or hex string, or `NA`.
+#' @return Length-3 numeric vector `c(r, g, b)` in `[0, 1]`, or `NULL`.
+#' @noRd
+xmu_graffle_parse_color <- function(colName) {
+	if (is.null(colName) || length(colName) == 0L || is.na(colName)) {
+		return(NULL)
+	}
+	key = tolower(trimws(as.character(colName[1L])))
+	if (!nzchar(key) || identical(key, "na")) {
+		return(NULL)
+	}
+	if (identical(key, "red"))   { return(c(0.84, 0.15, 0.16)) }
+	if (identical(key, "green")) { return(c(0.14, 0.58, 0.24)) }
+	if (identical(key, "blue"))  { return(c(0.12, 0.40, 0.78)) }
+	val = tryCatch(as.numeric(grDevices::col2rgb(key)[, 1L]) / 255.0, error = function(e) NULL)
+	if (is.null(val) || length(val) != 3L || any(!is.finite(val))) {
+		return(NULL)
+	}
+	return(val)
+}
+
 #' Split a string on a delimiter outside double quotes (internal)
 #'
 #' @param text Character scalar.
@@ -398,6 +425,7 @@ xmu_dot_parse <- function(digraph) {
 	edgeLabel    = character(0)
 	edgeDir      = character(0)
 	edgeStyle    = character(0)
+	edgeColor    = character(0)
 	edgeHeadPort = character(0)
 	edgeTailPort = character(0)
 
@@ -449,6 +477,7 @@ xmu_dot_parse <- function(digraph) {
 				lbl   = xmu_dot_get_attr(attrStr, "label")
 				dirV  = xmu_dot_get_attr(attrStr, "dir")
 				styV  = xmu_dot_get_attr(attrStr, "style")
+				colV  = xmu_dot_get_attr(attrStr, "color")
 				hPort = xmu_dot_get_attr(attrStr, "headport")
 				tPort = xmu_dot_get_attr(attrStr, "tailport")
 
@@ -466,6 +495,7 @@ xmu_dot_parse <- function(digraph) {
 				edgeLabel    = c(edgeLabel, lbl)
 				edgeDir      = c(edgeDir, tolower(dirV))
 				edgeStyle    = c(edgeStyle, tolower(styV))
+				edgeColor    = c(edgeColor, ifelse(is.na(colV) || !nzchar(trimws(colV)), NA_character_, tolower(trimws(colV))))
 				edgeHeadPort = c(edgeHeadPort, ifelse(is.na(hPort), NA_character_, tolower(hPort)))
 				edgeTailPort = c(edgeTailPort, ifelse(is.na(tPort), NA_character_, tolower(tPort)))
 			}
@@ -486,6 +516,8 @@ xmu_dot_parse <- function(digraph) {
 					shV = "square"
 				} else if (shV %in% c("triangle", "invtriangle")) {
 					shV = "triangle"
+				} else if (shV %in% c("plaintext", "plain", "none")) {
+					shV = "plaintext"
 				} else {
 					shV = "circle"
 				}
@@ -529,10 +561,12 @@ xmu_dot_parse <- function(digraph) {
 		label      = edgeLabel,
 		dir        = edgeDir,
 		style      = edgeStyle,
+		color      = edgeColor,
 		headport   = edgeHeadPort,
 		tailport   = edgeTailPort,
 		isSelfLoop = (edgeFrom == edgeTo),
 		isCov      = (edgeDir == "both" & edgeFrom != edgeTo),
+		isUndir    = (edgeDir == "none" & edgeFrom != edgeTo),
 		numVal     = numVals,
 		stringsAsFactors = FALSE
 	)
@@ -584,7 +618,7 @@ xmu_layout_tiered <- function(graph) {
 		return(list(nodes = nodes, canvasW = 600, canvasH = 400, strategy = "tiered"))
 	}
 
-	dirEdges = edges[!edges$isSelfLoop & !edges$isCov, , drop = FALSE]
+	dirEdges = edges[!edges$isSelfLoop & !edges$isCov & !edges$isUndir, , drop = FALSE]
 
 	# Classify nodes into semantic tiers:
 	#   "top"      : rankGroup == "min" (e.g. a_cp*, ai/ci/ei, a1..ap, g)
@@ -601,6 +635,8 @@ xmu_layout_tiered <- function(graph) {
 		nid = nodes$id[i]
 		if (nodes$shape[i] == "triangle") {
 			role[i] = "means"
+		} else if (nodes$shape[i] == "plaintext") {
+			role[i] = "resid"
 		} else if (nodes$shape[i] == "square") {
 			role[i] = "manifest"
 		} else if (nid %in% minIds) {
@@ -633,6 +669,31 @@ xmu_layout_tiered <- function(graph) {
 	manIds    = nodes$id[role == "manifest"]
 	botIds    = nodes$id[role == "bottom"]
 	meansIds  = nodes$id[role == "means"]
+	residIds  = nodes$id[role == "resid"]
+	hasResid  = length(residIds) > 0L
+
+	# Compute causal depth for manifests when manifest-to-manifest directed edges exist
+	manDepth = rep(0L, length(manIds))
+	manDirEdges = dirEdges[dirEdges$from %in% manIds & dirEdges$to %in% manIds, , drop = FALSE]
+	if (length(manIds) > 1L && nrow(manDirEdges) > 0L) {
+		nM = length(manIds)
+		for (iter in seq_len(min(nM, 12L))) {
+			changed = FALSE
+			for (e in seq_len(nrow(manDirEdges))) {
+				u = match(manDirEdges$from[e], manIds)
+				v = match(manDirEdges$to[e], manIds)
+				if (!is.na(u) && !is.na(v) && u != v && manDepth[v] <= manDepth[u]) {
+					manDepth[v] = manDepth[u] + 1L
+					changed = TRUE
+				}
+			}
+			if (!changed) { break }
+		}
+		ordM = order(manDepth, seq_len(nM))
+		manIds = manIds[ordM]
+		manDepth = manDepth[ordM]
+	}
+	hasCausalManTiers = (length(manIds) > 1L && max(manDepth) > 0L)
 
 	topSatParent = rep(NA_character_, length(topIds))
 	if (hasTop && hasFactor) {
@@ -659,20 +720,20 @@ xmu_layout_tiered <- function(graph) {
 	}
 	isBotSatellite = (length(botIds) > 0L && all(!is.na(botSatParent)))
 
-	# Horizontal spacing: wide enough for manifest labels and bottom triplets
-	manW = 108.0
+	# Square manifest proportions (56x56) when labels fit; widen only for longer variable names
+	manH = 56.0
+	manW = 56.0
 	for (mid in manIds) {
 		est = xmu_graffle_text_size(nodes$label[match(mid, nodes$id)], sizePt = 12.5)
-		if (est$w + 22.0 > manW) {
-			manW = min(160.0, est$w + 22.0)
+		if (est$w + 18.0 > manW) {
+			manW = min(155.0, est$w + 18.0)
 		}
 	}
-	manH = 48.0
-	colStep = max(manW + 46.0, ifelse(isBotSatellite, 165.0, 145.0))
+	colStep = max(manW + 64.0, ifelse(isBotSatellite, 165.0, ifelse(hasCausalManTiers, 170.0, 130.0)))
 
 	# Determine row y-coordinates top-to-bottom with headroom for top arcs/self-loops
 	hasTopLoops = any(edges$isSelfLoop & (edges$from %in% topIds | (!is.na(edges$headport) & edges$headport == "n")))
-	hasTopCovs  = any(edges$isCov & edges$from %in% topIds & edges$to %in% topIds)
+	hasTopCovs  = any((edges$isCov | edges$isUndir) & edges$from %in% topIds & edges$to %in% topIds)
 	yCur = 64.0 + ifelse(hasTopLoops || hasTopCovs, 46.0, 0.0)
 
 	yTop    = NA_real_
@@ -688,9 +749,11 @@ xmu_layout_tiered <- function(graph) {
 		yFactor = yCur
 		yCur = yCur + 190.0
 	}
+	manRowStep = 145.0
 	if (hasMan) {
 		yMan = yCur
-		yCur = yCur + ifelse(isBotSatellite, 130.0, 155.0)
+		nManRows = if (hasCausalManTiers) (max(manDepth) + 1L) else 1L
+		yCur = yCur + (nManRows - 1L) * manRowStep + ifelse(isBotSatellite, 130.0, 155.0)
 	}
 	if (hasBottom) {
 		yBottom = yCur
@@ -705,16 +768,46 @@ xmu_layout_tiered <- function(graph) {
 	marginX = 95.0
 	nMan = length(manIds)
 	if (nMan > 0L) {
-		for (k in seq_len(nMan)) {
-			idx = match(manIds[k], nodes$id)
-			cx[idx] = marginX + (k - 1L) * colStep
-			cy[idx] = yMan
-			nw[idx] = manW
-			nh[idx] = manH
-			tierNum[idx] = 3L
+		if (hasCausalManTiers) {
+			uniqueD = sort(unique(manDepth))
+			maxRowN = max(as.integer(table(manDepth)))
+			centerX = marginX + (maxRowN - 1L) * colStep / 2.0
+			for (dIdx in seq_along(uniqueD)) {
+				dVal = uniqueD[dIdx]
+				rowM = manIds[manDepth == dVal]
+				nR = length(rowM)
+				xs = centerX + (seq_len(nR) - (nR + 1.0) / 2.0) * colStep
+				# Offset single-node middle mediator horizontally if a skip edge connects across it
+				if (nR == 1L && dIdx > 1L && dIdx < length(uniqueD)) {
+					hasSkip = any(manDepth[match(manDirEdges$from, manIds)] < dVal & manDepth[match(manDirEdges$to, manIds)] > dVal)
+					if (hasSkip) {
+						xs[1L] = xs[1L] + colStep * 0.55
+					}
+				}
+				for (k in seq_len(nR)) {
+					idx = match(rowM[k], nodes$id)
+					cx[idx] = xs[k]
+					cy[idx] = yMan + (dIdx - 1L) * manRowStep
+					nw[idx] = manW
+					nh[idx] = manH
+					tierNum[idx] = 2L + dIdx
+				}
+			}
+			manIdxAll = match(manIds, nodes$id)
+			xMinMan = min(cx[manIdxAll])
+			xMaxMan = max(cx[manIdxAll])
+		} else {
+			for (k in seq_len(nMan)) {
+				idx = match(manIds[k], nodes$id)
+				cx[idx] = marginX + (k - 1L) * colStep
+				cy[idx] = yMan
+				nw[idx] = manW
+				nh[idx] = manH
+				tierNum[idx] = 3L
+			}
+			xMinMan = marginX
+			xMaxMan = marginX + (nMan - 1L) * colStep
 		}
-		xMinMan = marginX
-		xMaxMan = marginX + (nMan - 1L) * colStep
 	} else {
 		xMinMan = marginX
 		xMaxMan = marginX + max(1L, nNodes - 1L) * 140.0
@@ -858,15 +951,77 @@ xmu_layout_tiered <- function(graph) {
 		}
 	}
 
-	# Place means triangle ("one") cleanly to top-right if present
+	# Place means triangle ("one") centered above manifests for pure manifest path models,
+	# or cleanly to top-right when latent tiers occupy the space above manifests
 	if (hasMeans) {
-		for (k in seq_along(meansIds)) {
-			idx = match(meansIds[k], nodes$id)
-			cx[idx] = max(cx[role != "means"]) + 115.0 + (k - 1L) * 70.0
-			cy[idx] = ifelse(!is.na(yFactor), yFactor, ifelse(!is.na(yTop), yTop, yMan - 120.0))
-			nw[idx] = 52.0
-			nh[idx] = 46.0
-			tierNum[idx] = 2L
+		nMeans = length(meansIds)
+		if (!hasTop && !hasFactor && hasMan) {
+			midX = (xMinMan + xMaxMan) / 2.0
+			for (k in seq_len(nMeans)) {
+				idx = match(meansIds[k], nodes$id)
+				cx[idx] = midX + (k - (nMeans + 1.0) / 2.0) * 70.0
+				cy[idx] = yMan - 155.0
+				nw[idx] = 52.0
+				nh[idx] = 46.0
+				tierNum[idx] = 1L
+			}
+		} else {
+			for (k in seq_len(nMeans)) {
+				idx = match(meansIds[k], nodes$id)
+				cx[idx] = max(cx[!(role %in% c("means", "resid"))]) + 115.0 + (k - 1L) * 70.0
+				cy[idx] = ifelse(!is.na(yFactor), yFactor, ifelse(!is.na(yTop), yTop, yMan - 120.0))
+				nw[idx] = 52.0
+				nh[idx] = 46.0
+				tierNum[idx] = 2L
+			}
+		}
+	}
+
+	# Place resid = "line" plaintext stubs snugly below manifests or above top latents
+	if (hasResid) {
+		for (rid in residIds) {
+			idx = match(rid, nodes$id)
+			est = xmu_graffle_text_size(nodes$label[idx], sizePt = 10.5)
+			nw[idx] = max(28.0, est$w)
+			nh[idx] = max(20.0, est$h)
+			outs = unique(dirEdges$to[dirEdges$from == rid])
+			ins  = unique(dirEdges$from[dirEdges$to == rid])
+			targets = unique(c(outs, ins))
+			targets = targets[!(targets %in% residIds)]
+			if (length(targets) >= 1L) {
+				pIdx = match(targets[1L], nodes$id)
+				pRole = role[pIdx]
+				cx[idx] = cx[pIdx]
+				parentHasDown = any(dirEdges$from == targets[1L] & cy[match(dirEdges$to, nodes$id)] > cy[pIdx] + 10.0)
+				if (pRole == "top" || (pRole == "factor" && !hasTop)) {
+					cy[idx] = cy[pIdx] - nh[pIdx] / 2.0 - 38.0 - nh[idx] / 2.0
+					tierNum[idx] = 0L
+				} else if (pRole == "manifest" && parentHasDown) {
+					# Upper causal manifest: place residual stub on open West/East side so it clears downward arrows
+					sameRowMask = (role == "manifest" & abs(cy - cy[pIdx]) < 25.0 & seq_len(nNodes) != pIdx)
+					hasLeft  = any(sameRowMask & cx < cx[pIdx])
+					hasRight = any(sameRowMask & cx > cx[pIdx])
+					if (!hasLeft) {
+						cx[idx] = cx[pIdx] - nw[pIdx] / 2.0 - 38.0 - nw[idx] / 2.0
+						cy[idx] = cy[pIdx]
+						tierNum[idx] = tierNum[pIdx]
+					} else if (!hasRight) {
+						cx[idx] = cx[pIdx] + nw[pIdx] / 2.0 + 38.0 + nw[idx] / 2.0
+						cy[idx] = cy[pIdx]
+						tierNum[idx] = tierNum[pIdx]
+					} else {
+						cy[idx] = cy[pIdx] + nh[pIdx] / 2.0 + 38.0 + nh[idx] / 2.0
+						tierNum[idx] = tierNum[pIdx] + 1L
+					}
+				} else {
+					cy[idx] = cy[pIdx] + nh[pIdx] / 2.0 + 38.0 + nh[idx] / 2.0
+					tierNum[idx] = tierNum[pIdx] + 1L
+				}
+			} else {
+				cx[idx] = marginX
+				cy[idx] = ifelse(!is.na(yMan), yMan + 85.0, yCur)
+				tierNum[idx] = 4L
+			}
 		}
 	}
 
@@ -881,10 +1036,12 @@ xmu_layout_tiered <- function(graph) {
 		cy = cy + (reqTop - minTop)
 	}
 
-	# Add footroom for bottom self-loops or bottom covariances
-	hasBotLoops = any(edges$isSelfLoop & (edges$from %in% c(manIds, botIds) | (!is.na(edges$headport) & edges$headport == "s")))
-	hasBotCovs  = any(edges$isCov & (edges$from %in% c(manIds, botIds)) & (edges$to %in% c(manIds, botIds)))
-	extraBot = ifelse(hasBotLoops || hasBotCovs, 95.0, 45.0)
+	# Add footroom for bottom self-loops or bottom covariances/undirected arcs
+	botLoopMask = edges$isSelfLoop & (edges$from %in% c(manIds, botIds) | (!is.na(edges$headport) & edges$headport == "s"))
+	hasBotLoops = any(botLoopMask)
+	maxBotLoops = if (hasBotLoops) max(as.integer(table(edges$from[botLoopMask]))) else 0L
+	hasBotCovs  = any((edges$isCov | edges$isUndir) & (edges$from %in% c(manIds, botIds)) & (edges$to %in% c(manIds, botIds)))
+	extraBot = ifelse(hasBotLoops || hasBotCovs, 95.0 + 38.0 * max(0L, maxBotLoops - 1L), 45.0)
 
 	nodes$x    = cx
 	nodes$y    = cy
@@ -914,7 +1071,7 @@ xmu_layout_bfs <- function(graph) {
 	nodes = graph$nodes
 	edges = graph$edges
 	nNodes = nrow(nodes)
-	dirEdges = edges[!edges$isSelfLoop & !edges$isCov, , drop = FALSE]
+	dirEdges = edges[!edges$isSelfLoop & !edges$isCov & !edges$isUndir, , drop = FALSE]
 
 	layer = rep(1L, nNodes)
 	# Relax longest path up to nNodes iterations (handles cycles safely via cap)
@@ -1134,7 +1291,7 @@ xmu_layout_from_dot <- function(graph, digraph) {
 xmu_graph_layout <- function(graph, model = NULL, digraph = NULL) {
 	nodes = graph$nodes
 	edges = graph$edges
-	dirEdges = edges[!edges$isSelfLoop & !edges$isCov, , drop = FALSE]
+	dirEdges = edges[!edges$isSelfLoop & !edges$isCov & !edges$isUndir, , drop = FALSE]
 
 	# Decide whether Strategy A (tiered) applies cleanly:
 	# - Known twin/factor model classes always use tiered layout
@@ -1246,70 +1403,204 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 	minTier = min(nodes$tier)
 	maxTier = max(nodes$tier)
 
-	# Pass 1: compute anchor points and curve waypoints for every edge
+	# Track self-loops per node and per (node, side), plus parallel curved arcs per node pair
+	nodeLoopCount = list()
+	selfLoopCount = list()
+	pairArcCount  = list()
+	hasUndirCol   = "isUndir" %in% names(edges)
+
+	getSideCount = function(nid, side) {
+		val = selfLoopCount[[paste0(nid, "_", side)]]
+		if (is.null(val)) 0L else val
+	}
+
+	# Check whether a cardinal side ("e", "w", "n", "s") is clear for a self-loop
+	isSideOpen = function(tIdx, side, allowCovShare = FALSE) {
+		tn = nodes[tIdx, ]
+		if (getSideCount(tn$id, side) > 0L) {
+			return(FALSE)
+		}
+		if (side == "e" || side == "w") {
+			for (k in seq_len(nrow(nodes))) {
+				if (k == tIdx) { next }
+				if (abs(nodes$y[k] - tn$y) < max(tn$h, nodes$h[k]) * 0.8) {
+					if (side == "e" && nodes$x[k] > tn$x) { return(FALSE) }
+					if (side == "w" && nodes$x[k] < tn$x) { return(FALSE) }
+				}
+			}
+			return(TRUE)
+		}
+		# North or South: verify no non-self-loop edge enters that side
+		for (e in seq_len(nEdges)) {
+			if (edges$isSelfLoop[e]) { next }
+			uIdx = match(edges$from[e], nodes$id)
+			vIdx = match(edges$to[e], nodes$id)
+			if (is.na(uIdx) || is.na(vIdx)) { next }
+			eUndir = hasUndirCol && isTRUE(edges$isUndir[e])
+			if (uIdx == tIdx || vIdx == tIdx) {
+				otherIdx = ifelse(uIdx == tIdx, vIdx, uIdx)
+				onode = nodes[otherIdx, ]
+				if (side == "n" && onode$y < tn$y - 10.0) { return(FALSE) }
+				if (side == "s" && onode$y > tn$y + 10.0) { return(FALSE) }
+				if (!allowCovShare && abs(onode$y - tn$y) < 25.0) {
+					if (side == "s" && (edges$isCov[e] || eUndir) && !(tn$tier == minTier && tn$shape != "square")) {
+						return(FALSE)
+					}
+				}
+			}
+		}
+		return(TRUE)
+	}
+
+	# Build 5-point rounded bulb/teardrop self-loop waypoints along a cardinal side
+	buildLoopGeom = function(tn, side, loopSlot) {
+		isHoriz   = side %in% c("e", "w")
+		baseDepth = ifelse(isHoriz, 46.0, 40.0)
+		loopDepth = baseDepth + 38.0 * (loopSlot - 1L)
+		bellyW    = 24.0 + 12.0 * (loopSlot - 1L)
+		if (side == "s") {
+			anchor = c(tn$x, tn$y + tn$h / 2.0)
+			u = c(0.0, 1.0); p = c(-1.0, 0.0); mag = 1L
+		} else if (side == "n") {
+			anchor = c(tn$x, tn$y - tn$h / 2.0)
+			u = c(0.0, -1.0); p = c(1.0, 0.0); mag = 2L
+		} else if (side == "e") {
+			anchor = c(tn$x + tn$w / 2.0, tn$y)
+			u = c(1.0, 0.0); p = c(0.0, 1.0); mag = 3L
+		} else {
+			anchor = c(tn$x - tn$w / 2.0, tn$y)
+			u = c(-1.0, 0.0); p = c(0.0, -1.0); mag = 4L
+		}
+		p1 = anchor
+		p2 = anchor + 0.62 * loopDepth * u + bellyW * p
+		p3 = anchor + loopDepth * u
+		p4 = anchor + 0.62 * loopDepth * u - bellyW * p
+		p5 = anchor
+		return(list(pts = list(p1, p2, p3, p4, p5), mag = mag))
+	}
+
+	# Pass 1a: place all self-loops first so covariance arcs know exact per-side loop counts
 	for (i in seq_len(nEdges)) {
 		dispLabel[i] = xmu_graffle_format_label(edges$label[i], strip_zero = strip_zero)
+		if (!edges$isSelfLoop[i]) { next }
+		tIdx = match(edges$from[i], nodes$id)
+		tn = nodes[tIdx, ]
+		lineType[i] = 1L
+
+		# Primary loop side from explicit headport or tier position
+		hp = if (!is.na(edges$headport[i])) tolower(edges$headport[i]) else NA_character_
+		if (!is.na(hp) && hp %in% c("n", "s", "e", "w")) {
+			primarySide = hp
+		} else {
+			primarySide = ifelse(tn$tier == minTier && tn$shape == "circle", "n", "s")
+		}
+
+		nIdx = if (is.null(nodeLoopCount[[tn$id]])) 1L else nodeLoopCount[[tn$id]] + 1L
+		nodeLoopCount[[tn$id]] = nIdx
+
+		if (nIdx == 1L && isSideOpen(tIdx, primarySide, allowCovShare = TRUE)) {
+			side = primarySide
+		} else {
+			# Rotate self-loop 90 degrees away when primary side is occupied (by another loop or vertical edge)
+			cands = if (primarySide %in% c("s", "n")) {
+				c("e", "w", ifelse(primarySide == "s", "n", "s"))
+			} else {
+				c("s", "n", ifelse(primarySide == "e", "w", "e"))
+			}
+			side = primarySide
+			for (cand in cands) {
+				if (isSideOpen(tIdx, cand, allowCovShare = (nIdx == 1L))) {
+					side = cand
+					break
+				}
+			}
+		}
+
+		loopKey = paste0(tn$id, "_", side)
+		loopSlot = getSideCount(tn$id, side) + 1L
+		selfLoopCount[[loopKey]] = loopSlot
+
+		lg = buildLoopGeom(tn, side, loopSlot)
+		if (tn$shape == "square" || tn$shape == "circle") {
+			tailMagnet[i] = lg$mag
+			headMagnet[i] = lg$mag
+		}
+		pointsList[[i]] = lg$pts
+		labelPos[i] = 0.5
+	}
+
+	# Pass 1b: compute anchor points and curve waypoints for non-self-loop edges
+	for (i in seq_len(nEdges)) {
+		if (edges$isSelfLoop[i]) { next }
 		tIdx = match(edges$from[i], nodes$id)
 		hIdx = match(edges$to[i], nodes$id)
 		tn = nodes[tIdx, ]
 		hn = nodes[hIdx, ]
+		isUndirEdge = hasUndirCol && isTRUE(edges$isUndir[i])
 
-		if (edges$isSelfLoop[i]) {
+		if (edges$isCov[i] || isUndirEdge) {
 			lineType[i] = 1L
-			# Decide loop side: explicit headport or tier position
-			goUp = FALSE
-			if (!is.na(edges$headport[i]) && edges$headport[i] == "n") {
-				goUp = TRUE
-			} else if (!is.na(edges$headport[i]) && edges$headport[i] == "s") {
-				goUp = FALSE
-			} else {
-				goUp = (tn$tier == minTier && tn$shape == "circle")
-			}
-			halfSpread = min(14.0, tn$w * 0.25)
-			if (goUp) {
-				yEdge = tn$y - tn$h / 2.0
-				yApex = yEdge - 36.0
-				if (tn$shape == "square") {
-					tailMagnet[i] = 2L
-					headMagnet[i] = 2L
-				}
-			} else {
-				yEdge = tn$y + tn$h / 2.0
-				yApex = yEdge + 36.0
-				if (tn$shape == "square") {
-					tailMagnet[i] = 1L
-					headMagnet[i] = 1L
-				}
-			}
-			pointsList[[i]] = list(
-				c(tn$x - halfSpread, yEdge),
-				c(tn$x,              yApex),
-				c(tn$x + halfSpread, yEdge)
-			)
-			labelPos[i] = 0.5
-			next
-		}
+			pairKey = paste(sort(c(tn$id, hn$id)), collapse = "::")
+			arcSlot = if (is.null(pairArcCount[[pairKey]])) 1L else pairArcCount[[pairKey]] + 1L
+			pairArcCount[[pairKey]] = arcSlot
 
-		if (edges$isCov[i]) {
-			lineType[i] = 1L
 			sameRow = abs(tn$y - hn$y) < 25.0
 			if (sameRow) {
+				# Check if two adjacent same-row manifests have downward causal edges below them
+				xLo = min(tn$x, hn$x)
+				xHi = max(tn$x, hn$x)
+				hasBetween = any(abs(nodes$y - tn$y) < 25.0 & nodes$x > xLo + 1.0 & nodes$x < xHi - 1.0)
+				pairHasDown = any(!edges$isSelfLoop & !edges$isCov & !(hasUndirCol & edges$isUndir) &
+					(edges$from %in% c(tn$id, hn$id)) & nodes$y[match(edges$to, nodes$id)] > tn$y + 10.0)
+				if (!hasBetween && pairHasDown && tn$shape == "square" && hn$shape == "square") {
+					# Connect directly across open corridor via East <-> West magnets with gentle bow
+					if (tn$x < hn$x) {
+						p1 = c(tn$x + tn$w / 2.0, tn$y)
+						p2 = c(hn$x - hn$w / 2.0, hn$y)
+						tailMagnet[i] = 3L
+						headMagnet[i] = 4L
+					} else {
+						p1 = c(tn$x - tn$w / 2.0, tn$y)
+						p2 = c(hn$x + hn$w / 2.0, hn$y)
+						tailMagnet[i] = 4L
+						headMagnet[i] = 3L
+					}
+					bowDir = ifelse(arcSlot %% 2L == 1L, -1.0, 1.0)
+					bowAmp = 22.0 + 24.0 * floor((arcSlot - 1L) / 2.0)
+					midPt = c((p1[1L] + p2[1L]) / 2.0, (p1[2L] + p2[2L]) / 2.0 + bowDir * bowAmp)
+					pointsList[[i]] = list(p1, midPt, p2)
+					labelPos[i] = 0.5
+					next
+				}
 				# Top row arches up; bottom/manifest rows arch down
 				goUp = (tn$tier == minTier && tn$shape != "square")
 				span = abs(hn$x - tn$x)
-				arcH = 32.0 + 0.14 * span
+				arcH = 32.0 + 0.14 * span + 38.0 * (arcSlot - 1L)
 				if (goUp) {
 					y1 = tn$y - tn$h / 2.0
 					y2 = hn$y - hn$h / 2.0
-					yApex = min(y1, y2) - arcH
+					endLoops = max(getSideCount(tn$id, "n"), getSideCount(hn$id, "n"))
+					extraClear = ifelse(endLoops == 0L, 0.0, 34.0 + 38.0 * (endLoops - 1L))
+					yApex = min(y1, y2) - arcH - extraClear
+					topStubMask = nodes$shape == "plaintext" & nodes$y < min(tn$y, hn$y) & (nodes$id %in% c(edges$from[edges$to %in% c(tn$id, hn$id)], edges$to[edges$from %in% c(tn$id, hn$id)]))
+					if (any(topStubMask)) {
+						minStubTop = min(nodes$y[topStubMask] - nodes$h[topStubMask] / 2.0)
+						yApex = min(yApex, minStubTop - 32.0 - 38.0 * (arcSlot - 1L))
+					}
 					if (tn$shape == "square" || tn$shape == "circle") { tailMagnet[i] = 2L }
 					if (hn$shape == "square" || hn$shape == "circle") { headMagnet[i] = 2L }
 				} else {
 					y1 = tn$y + tn$h / 2.0
 					y2 = hn$y + hn$h / 2.0
-					# Clear below any self-loops on manifest rows
-					extraClear = ifelse(any(edges$isSelfLoop & edges$from %in% c(tn$id, hn$id)), 30.0, 0.0)
+					# Clear below only South-facing self-loops or plaintext residual stubs on manifest rows
+					endLoops = max(getSideCount(tn$id, "s"), getSideCount(hn$id, "s"))
+					extraClear = ifelse(endLoops == 0L, 0.0, 34.0 + 38.0 * (endLoops - 1L))
 					yApex = max(y1, y2) + arcH + extraClear
+					botStubMask = nodes$shape == "plaintext" & nodes$y > max(tn$y, hn$y) & (nodes$id %in% c(edges$from[edges$to %in% c(tn$id, hn$id)], edges$to[edges$from %in% c(tn$id, hn$id)]))
+					if (any(botStubMask)) {
+						maxStubBot = max(nodes$y[botStubMask] + nodes$h[botStubMask] / 2.0)
+						yApex = max(yApex, maxStubBot + 32.0 + 38.0 * (arcSlot - 1L))
+					}
 					if (tn$shape == "square" || tn$shape == "circle") { tailMagnet[i] = 1L }
 					if (hn$shape == "square" || hn$shape == "circle") { headMagnet[i] = 1L }
 				}
@@ -1319,7 +1610,7 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 					c(hn$x, y2)
 				)
 			} else {
-				# Cross-row covariance: gentle perpendicular bow
+				# Cross-row covariance or undirected selection path: perpendicular bow
 				p1 = c(tn$x, tn$y)
 				p2 = c(hn$x, hn$y)
 				if (tn$shape == "circle") {
@@ -1333,17 +1624,19 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 				len = max(1.0, sqrt(dx * dx + dy * dy))
 				nx = -dy / len
 				ny =  dx / len
-				mid = c((p1[1L] + p2[1L]) / 2.0 + 26.0 * nx, (p1[2L] + p2[2L]) / 2.0 + 26.0 * ny)
+				bowSign = ifelse(arcSlot %% 2L == 1L, 1.0, -1.0)
+				bowAmp  = 26.0 + 24.0 * floor((arcSlot - 1L) / 2.0)
+				mid = c((p1[1L] + p2[1L]) / 2.0 + bowSign * bowAmp * nx, (p1[2L] + p2[2L]) / 2.0 + bowSign * bowAmp * ny)
 				pointsList[[i]] = list(p1, mid, p2)
 			}
 			labelPos[i] = 0.5
 			next
 		}
 
-		# Straight directed path
+		# Straight directed path (single-headed SEM arrows are always straight lines)
 		lineType[i] = 0L
 		# Manifest rectangles pin cleanly to top-center (Info=2) or bottom-center (Info=1)
-		if (hn$shape == "square") {
+		if (hn$shape == "square" || hn$shape == "plaintext") {
 			if (tn$y < hn$y - 10.0) {
 				headMagnet[i] = 2L
 				hx = hn$x
@@ -1370,7 +1663,7 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 			tp = xmu_circle_edge_pt(tn$x, tn$y, tn$w / 2.0, hx, hy)
 			tx = tp[1L]
 			ty = tp[2L]
-		} else if (tn$shape == "square") {
+		} else if (tn$shape == "square" || tn$shape == "plaintext") {
 			if (hy > tn$y + 10.0) {
 				tailMagnet[i] = 1L
 				tx = tn$x
@@ -1379,8 +1672,13 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 				tailMagnet[i] = 2L
 				tx = tn$x
 				ty = tn$y - tn$h / 2.0
+			} else if (hx < tn$x) {
+				tailMagnet[i] = 4L
+				tx = tn$x - tn$w / 2.0
+				ty = tn$y
 			} else {
-				tx = tn$x
+				tailMagnet[i] = 3L
+				tx = tn$x + tn$w / 2.0
 				ty = tn$y
 			}
 		} else {
@@ -1411,7 +1709,7 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 	for (i in seq_len(nEdges)) {
 		if (lineType[i] == 1L && nzchar(dispLabel[i])) {
 			pts = pointsList[[i]]
-			apex = pts[[2L]]
+			apex = pts[[ceiling(length(pts) / 2.0)]]
 			sz = xmu_graffle_text_size(dispLabel[i], sizePt = 10.5)
 			bx = c(apex[1L] - sz$w / 2.0, apex[2L] - sz$h / 2.0, sz$w, sz$h)
 			placedBoxes[[length(placedBoxes) + 1L]] = bx
@@ -1562,9 +1860,10 @@ xmu_graffle_split_sub <- function(label, shape = "circle", subscripts = TRUE) {
 #' @param sub Optional subscript string (`NULL` for none).
 #' @param font Font family name (default `"HelveticaNeue"`).
 #' @param gray Grayscale level in `[0, 1]` (`0` = black, `0.45` = muted gray).
+#' @param rgb Optional length-3 sRGB numeric vector in `[0, 1]` (overrides `gray`).
 #' @return RTF character scalar.
 #' @noRd
-xmu_graffle_rtf <- function(text, sizePt = 12.0, bold = FALSE, sub = NULL, font = "HelveticaNeue", gray = 0.0) {
+xmu_graffle_rtf <- function(text, sizePt = 12.0, bold = FALSE, sub = NULL, font = "HelveticaNeue", gray = 0.0, rgb = NULL) {
 	escapeRtf = function(s) {
 		s = gsub("\\\\", "\\\\\\\\", s)
 		s = gsub("\\{", "\\\\{", s)
@@ -1576,7 +1875,17 @@ xmu_graffle_rtf <- function(text, sizePt = 12.0, bold = FALSE, sub = NULL, font 
 	fs = as.integer(round(sizePt * 2.0))
 	btag = ifelse(isTRUE(bold), "\\b", "")
 
-	if (gray <= 0.001) {
+	if (!is.null(rgb) && length(rgb) == 3L && all(is.finite(rgb))) {
+		r255 = as.integer(round(rgb[1L] * 255.0))
+		g255 = as.integer(round(rgb[2L] * 255.0))
+		b255 = as.integer(round(rgb[3L] * 255.0))
+		r100 = as.integer(round(rgb[1L] * 100000.0))
+		g100 = as.integer(round(rgb[2L] * 100000.0))
+		b100 = as.integer(round(rgb[3L] * 100000.0))
+		colortbl = paste0("{\\colortbl;\\red255\\green255\\blue255;\\red", r255, "\\green", g255, "\\blue", b255, ";}")
+		expColortbl = paste0("{\\*\\expandedcolortbl;;\\csgenericrgb\\c", r100, "\\c", g100, "\\c", b100, ";}")
+		cf = "\\cf2"
+	} else if (gray <= 0.001) {
 		colortbl = "{\\colortbl;\\red255\\green255\\blue255;}"
 		expColortbl = "{\\*\\expandedcolortbl;;}"
 		cf = "\\cf0"
@@ -1633,6 +1942,38 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 	edges = edgeGeom$edges
 	pointsList = edgeGeom$pointsList
 	labelBoxes = edgeGeom$labelBoxes
+
+	# Shift coordinates if West/North self-loops or labels approach the left/top canvas edge
+	minX = if (nrow(nodes) > 0L) min(nodes$x - nodes$w / 2.0) else 28.0
+	minY = if (nrow(nodes) > 0L) min(nodes$y - nodes$h / 2.0) else 28.0
+	for (i in seq_len(nrow(edges))) {
+		for (pt in pointsList[[i]]) {
+			if (pt[1L] < minX) { minX = pt[1L] }
+			if (pt[2L] < minY) { minY = pt[2L] }
+		}
+		bx = labelBoxes[[i]]
+		if (!is.null(bx)) {
+			if (bx[1L] < minX) { minX = bx[1L] }
+			if (bx[2L] < minY) { minY = bx[2L] }
+		}
+	}
+	shiftX = if (minX < 28.0) (28.0 - minX) else 0.0
+	shiftY = if (minY < 28.0) (28.0 - minY) else 0.0
+	if (shiftX > 0.0 || shiftY > 0.0) {
+		nodes$x = nodes$x + shiftX
+		nodes$y = nodes$y + shiftY
+		for (i in seq_len(nrow(edges))) {
+			for (k in seq_along(pointsList[[i]])) {
+				pointsList[[i]][[k]] = pointsList[[i]][[k]] + c(shiftX, shiftY)
+			}
+			if (!is.null(labelBoxes[[i]])) {
+				labelBoxes[[i]][1L] = labelBoxes[[i]][1L] + shiftX
+				labelBoxes[[i]][2L] = labelBoxes[[i]][2L] + shiftY
+			}
+		}
+		layout$canvasW = layout$canvasW + shiftX
+		layout$canvasH = layout$canvasH + shiftY
+	}
 
 	ptStr = function(pt) {
 		sprintf("{%.4f, %.4f}", pt[1L], pt[2L])
@@ -1706,10 +2047,28 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 			))
 		)
 
-		if (nd$shape == "circle") {
+		if (nd$shape == "plaintext") {
+			g$FitText = "YES"
+			g$Flow = "Resize"
+			g$Wrap = "NO"
+			g$FontInfo = xmu_plist_dict(list(Color = ggCol(0), Font = "HelveticaNeue", Size = 10.5))
+			g$Style = xmu_plist_dict(list(
+				fill = xmu_plist_dict(list(Draws = "NO")),
+				shadow = xmu_plist_dict(list(Draws = "NO")),
+				stroke = xmu_plist_dict(list(Draws = "NO"))
+			))
+			g$Text = xmu_plist_dict(list(
+				Pad = 2L,
+				Text = xmu_graffle_rtf(nd$label, sizePt = 10.5, bold = FALSE),
+				TextAlongPathGlyphAnchor = "center",
+				VerticalPad = 1L
+			))
+			g$Magnets = xmu_plist_array(c("{0, 1}", "{0, -1}", "{1, 0}", "{-1, 0}"))
+		} else if (nd$shape == "circle") {
 			g$Shape = "Circle"
-			# Give circles top/bottom magnets ONLY if they participate in covariances or self-loops
-			needsMags = any((edges$isCov | edges$isSelfLoop) & (edges$from == nd$id | edges$to == nd$id))
+			# Give circles top/bottom magnets ONLY if they participate in covariances, undirected paths, or self-loops
+			undirVec = if ("isUndir" %in% names(edges)) edges$isUndir else rep(FALSE, nrow(edges))
+			needsMags = any((edges$isCov | undirVec | edges$isSelfLoop) & (edges$from == nd$id | edges$to == nd$id))
 			if (needsMags) {
 				g$Magnets = xmu_plist_array(c("{0, 1}", "{0, -1}", "{1, 0}", "{-1, 0}"))
 			}
@@ -1735,11 +2094,14 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 		hIdx = match(ed$to, nodes$id)
 		pts = pointsList[[i]]
 
-		isNearZero = xmu_graffle_is_near_zero(ed$label, ed$numVal, style = ed$style, threshold = dashThreshold)
-		strokeW = ifelse(isNearZero, 0.9, ifelse(style == "tinted" && !is.na(ed$numVal) && abs(ed$numVal) >= 0.50, 1.45, 1.1))
+		edgeRgb = if ("color" %in% names(ed)) xmu_graffle_parse_color(ed$color) else NULL
+		isExplicitColored = !is.null(edgeRgb)
+		isNearZero = if (isExplicitColored) identical(ed$style, "dashed") else xmu_graffle_is_near_zero(ed$label, ed$numVal, style = ed$style, threshold = dashThreshold)
+		strokeW = if (identical(ed$dir, "none")) 1.4 else ifelse(isNearZero, 0.9, ifelse(style == "tinted" && !is.na(ed$numVal) && abs(ed$numVal) >= 0.50, 1.45, 1.1))
+		strokeColor = if (isExplicitColored) rgbCol(edgeRgb[1L], edgeRgb[2L], edgeRgb[3L]) else if (isNearZero) ggCol(0.55) else ggCol(0)
 
 		strokeList = list(
-			Color = ifelse(isNearZero, list(ggCol(0.55)), list(ggCol(0)))[[1L]],
+			Color = strokeColor,
 			Legacy = FALSE,
 			Width = strokeW
 		)
@@ -1748,7 +2110,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 			strokeList$TailArrow = "FilledArrow"
 		} else if (ed$dir == "back") {
 			strokeList$TailArrow = "FilledArrow"
-		} else {
+		} else if (ed$dir != "none") {
 			strokeList$HeadArrow = "FilledArrow"
 		}
 		if (ed$lineType == 1L) {
@@ -1777,7 +2139,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				xmu_plist_dict(list(element = "MOVETO", point = ptStrings[1L])),
 				xmu_plist_dict(list(element = "LINETO", point = ptStrings[2L]))
 			))
-		} else {
+		} else if (length(pts) == 3L) {
 			# Smooth 3-point curve (start -> apex -> end)
 			p1 = pts[[1L]]
 			pM = pts[[2L]]
@@ -1789,6 +2151,26 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				xmu_plist_dict(list(element = "CURVETO", control1 = ptStr(p1), control2 = ptStr(c1), point = ptStr(pM))),
 				xmu_plist_dict(list(element = "CURVETO", control1 = ptStr(c2), control2 = ptStr(p2), point = ptStr(p2)))
 			))
+		} else {
+			# Smooth C1 Catmull-Rom cubic Bezier chain through multi-point rounded loops
+			mPts = length(pts)
+			elList = vector("list", mPts)
+			elList[[1L]] = xmu_plist_dict(list(element = "MOVETO", point = ptStr(pts[[1L]])))
+			for (k in seq_len(mPts - 1L)) {
+				pPrev = if (k == 1L) pts[[1L]] else pts[[k - 1L]]
+				pCur  = pts[[k]]
+				pNext = pts[[k + 1L]]
+				pN2   = if (k + 1L == mPts) pts[[mPts]] else pts[[k + 2L]]
+				c1 = pCur  + (pNext - pPrev) / 6.0
+				c2 = pNext - (pN2   - pCur)  / 6.0
+				elList[[k + 1L]] = xmu_plist_dict(list(
+					element = "CURVETO",
+					control1 = ptStr(c1),
+					control2 = ptStr(c2),
+					point = ptStr(pNext)
+				))
+			}
+			lpElements = xmu_plist_array(elList)
 		}
 
 		lineGraphics[[i]] = xmu_plist_dict(list(
@@ -1812,6 +2194,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 			lblId = allocId()
 			lblPt = ifelse(ed$lineType == 1L, 10.5, 11.0)
 			lblGray = ifelse(isNearZero, 0.45, 0.0)
+			lblFontColor = if (isExplicitColored) rgbCol(edgeRgb[1L], edgeRgb[2L], edgeRgb[3L]) else ggCol(lblGray)
 			bx = labelBoxes[[i]]
 			if (is.null(bx)) {
 				midPt = pts[[ceiling(length(pts) / 2.0)]]
@@ -1823,7 +2206,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				Class = "ShapedGraphic",
 				FitText = "YES",
 				Flow = "Resize",
-				FontInfo = xmu_plist_dict(list(Color = ggCol(lblGray), Font = "HelveticaNeue", Size = lblPt)),
+				FontInfo = xmu_plist_dict(list(Color = lblFontColor, Font = "HelveticaNeue", Size = lblPt)),
 				ID = lblId,
 				Line = xmu_plist_dict(list(
 					ID = lid,
@@ -1837,7 +2220,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				)),
 				Text = xmu_plist_dict(list(
 					Pad = 2L,
-					Text = xmu_graffle_rtf(ed$dispLabel, sizePt = lblPt, bold = FALSE, gray = lblGray),
+					Text = xmu_graffle_rtf(ed$dispLabel, sizePt = lblPt, bold = FALSE, gray = lblGray, rgb = edgeRgb),
 					TextAlongPathGlyphAnchor = "center",
 					VerticalPad = 1L
 				)),
@@ -1847,10 +2230,25 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 		}
 	}
 
+	# Ensure canvas bounds enclose all nodes, curve waypoints, and label boxes
+	maxX = layout$canvasW
+	maxY = layout$canvasH
+	for (i in seq_len(nEdges)) {
+		for (pt in pointsList[[i]]) {
+			if (pt[1L] + 35.0 > maxX) { maxX = pt[1L] + 35.0 }
+			if (pt[2L] + 35.0 > maxY) { maxY = pt[2L] + 35.0 }
+		}
+		bx = labelBoxes[[i]]
+		if (!is.null(bx)) {
+			if (bx[1L] + bx[3L] + 30.0 > maxX) { maxX = bx[1L] + bx[3L] + 30.0 }
+			if (bx[2L] + bx[4L] + 30.0 > maxY) { maxY = bx[2L] + bx[4L] + 30.0 }
+		}
+	}
+
 	# Front-to-back z-order in OmniGraffle: labels on top -> nodes -> lines underneath
 	allGraphics = c(labelGraphics, nodeGraphics, lineGraphics)
-	W = round(layout$canvasW)
-	H = round(layout$canvasH)
+	W = round(maxX)
+	H = round(maxY)
 
 	sheetDict = xmu_plist_dict(list(
 		ActiveLayerIndex = 0L,
@@ -1987,6 +2385,12 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 xmu_graffle_maker <- function(model, file, digraph, strip_zero = TRUE,
 	style = "bw", subscripts = TRUE, open = TRUE) {
 	graph = xmu_dot_parse(digraph)
+	if (any(graph$nodes$shape == "plaintext")) {
+		ptIdx = which(graph$nodes$shape == "plaintext")
+		for (k in ptIdx) {
+			graph$nodes$label[k] = xmu_graffle_format_label(graph$nodes$label[k], strip_zero = strip_zero)
+		}
+	}
 	layout = xmu_graph_layout(graph, model = model, digraph = digraph)
 	edgeGeom = xmu_place_edges_and_labels(layout$nodes, graph$edges, strip_zero = strip_zero)
 

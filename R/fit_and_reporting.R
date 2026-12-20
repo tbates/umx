@@ -3065,7 +3065,7 @@ umxCI_boot <- function(model, rawData = NULL, type = c("par.expected", "par.obse
 #' The underlying format is graphviz.
 #' If you use `umx_set_plot_format("graphviz")`, figures will open in a graphviz helper app (if installed).
 #' If file is set, we will try and open an app to handle rendering the resulting file.
-#' The commercial application \dQuote{OmniGraffle} is great for editing these images.
+#' We support OmniGraffle.app directly with `umx_set_plot_format("graffle")` (and `plot(..., format = "graffle")` for RAM/twin models).
 #' 
 #' You may need to associate the \sQuote{.gv} extension with your app (if you use that rather than the browser).
 #'
@@ -3311,7 +3311,7 @@ plot.MxLISRELModel <- function(x = NA, std = FALSE, fixed = TRUE, means = TRUE, 
 #' 
 #' If you use `umx_set_plot_format("graphviz")`, graphs will open in a graphviz helper app (if installed).
 #' 
-#' The commercial application \dQuote{OmniGraffle} is great for editing these images.
+#' We support OmniGraffle.app directly with `format = "graffle"` (or `umx_set_plot_format("graffle")`).
 #' On unix and windows, [plot()] will create a pdf and open it in your default pdf reader.
 #' 
 #' If you use graphviz, we try and use that app, but YOU HAVE TO INSTALL IT!

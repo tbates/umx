@@ -274,7 +274,7 @@ umxTwinMaker <- function(name = "m1", paths, t1_t2links = list('a'=c(1, .5), 'c'
 #' Assumes the model has a group called "MZ" inside.
 #' 
 #' If you use umx_set_plot_format("graphviz"), they will open in a graphviz helper app (if installed).
-#' The commercial application \dQuote{OmniGraffle} is great for editing these images.
+#' We support OmniGraffle.app directly with `umx_set_plot_format("graffle")` (and `plot(..., format = "graffle")` for RAM/twin models).
 #' On unix and windows, [plot()] will create a pdf and open it in your default pdf reader.
 #' 
 #'

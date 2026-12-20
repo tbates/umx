@@ -237,3 +237,229 @@ test_that("per-call format = 'graffle' is accepted by all plot functions and res
 	expect_true(file.exists(outFile))
 	expect_equal(umx_set_plot_format(silent = TRUE), "DiagrammeR")
 })
+
+test_that("Pearson-Aitken selection models render arrow-less colored paths in OmniGraffle", {
+	# Multi-step color parsing helper
+	rgbRed   = xmu_graffle_parse_color("red")
+	rgbGreen = xmu_graffle_parse_color("green")
+	rgbBlue  = xmu_graffle_parse_color("blue")
+	rgbHex   = xmu_graffle_parse_color("#336699")
+	expect_equal(length(rgbRed), 3L)
+	expect_equal(length(rgbGreen), 3L)
+	expect_equal(length(rgbBlue), 3L)
+	expect_equal(length(rgbHex), 3L)
+	expect_true(rgbRed[1L] > rgbRed[2L] && rgbGreen[2L] > rgbGreen[1L] && rgbBlue[3L] > rgbBlue[1L])
+	expect_null(xmu_graffle_parse_color(NA_character_))
+	expect_null(xmu_graffle_parse_color("NA"))
+
+	# Single-variable selection model (self-loop selection path alongside variance self-loop)
+	sel = umx_make_selection_data()$sel
+	msel = suppressMessages(umxRAM("selDemoGraffle", data = sel,
+		umxPath(v.m. = c("IQ", "C", "EA")),
+		umxPath(from = c("IQ", "C"), to = "EA"),
+		umxPath("IQ", with = "C"),
+		selection = list(varNames = "EA", popCov = 1.0)
+	))
+
+	dot1 = suppressMessages(plot(msel, file = NA))
+	g1 = xmu_dot_parse(dot1)
+	selIdx = which(g1$edges$dir == "none")
+	expect_equal(length(selIdx), 1L)
+	expect_equal(g1$edges$from[selIdx], "EA")
+	expect_equal(g1$edges$to[selIdx], "EA")
+	expect_equal(g1$edges$color[selIdx], "red")
+	expect_true(g1$edges$isSelfLoop[selIdx])
+
+	lay1 = xmu_graph_layout(g1, model = msel, digraph = dot1)
+	eg1  = xmu_place_edges_and_labels(lay1$nodes, g1$edges, strip_zero = FALSE)
+	expect_equal(eg1$collisions, 0L)
+
+	# Causal manifest tiers put predictors (C, IQ) above outcome (EA), square manifests, straight 1-headed arrows
+	manNodes1 = lay1$nodes[lay1$nodes$shape == "square", , drop = FALSE]
+	expect_true(manNodes1$y[manNodes1$id == "C"]  < manNodes1$y[manNodes1$id == "EA"])
+	expect_true(manNodes1$y[manNodes1$id == "IQ"] < manNodes1$y[manNodes1$id == "EA"])
+	expect_equal(manNodes1$w[1L], manNodes1$h[1L])
+	dirIdx1 = which(!eg1$edges$isSelfLoop & !eg1$edges$isCov & !eg1$edges$isUndir)
+	expect_true(all(eg1$edges$lineType[dirIdx1] == 0L))
+	oneNode1 = lay1$nodes[lay1$nodes$shape == "triangle", , drop = FALSE]
+	expect_equal(oneNode1$x[1L], mean(range(manNodes1$x)))
+	expect_true(oneNode1$y[1L] < min(manNodes1$y))
+
+	# Variance (South, mag=1) and red selection (East, mag=3) self-loops on EA are rotated 90 deg with 5 rounded waypoints
+	eaLoops = which(eg1$edges$from == "EA" & eg1$edges$to == "EA")
+	expect_equal(length(eaLoops), 2L)
+	eaVarIdx = eaLoops[eg1$edges$dir[eaLoops] != "none"]
+	eaSelIdx = eaLoops[eg1$edges$dir[eaLoops] == "none"]
+	expect_equal(length(eg1$pointsList[[eaVarIdx]]), 5L)
+	expect_equal(length(eg1$pointsList[[eaSelIdx]]), 5L)
+	expect_equal(eg1$edges$headMagnet[eaVarIdx], 1L)
+	expect_equal(eg1$edges$headMagnet[eaSelIdx], 3L)
+	eaNode1 = lay1$nodes[lay1$nodes$id == "EA", , drop = FALSE]
+	varApex = eg1$pointsList[[eaVarIdx]][[3L]]
+	selApex = eg1$pointsList[[eaSelIdx]][[3L]]
+	expect_gt(varApex[2L], eaNode1$y[1L] + eaNode1$h[1L] / 2.0 + 25.0)
+	expect_gt(selApex[1L], eaNode1$x[1L] + eaNode1$w[1L] / 2.0 + 25.0)
+
+	out1 = tempfile(fileext = ".graffle")
+	on.exit(unlink(out1), add = TRUE)
+	suppressMessages(plot(msel, format = "graffle", file = out1))
+	expect_true(file.exists(out1))
+
+	ext1 = tempfile("graffle_sel1_")
+	on.exit(unlink(ext1, recursive = TRUE), add = TRUE)
+	utils::unzip(out1, exdir = ext1)
+	plist1 = file.path(ext1, "data.plist")
+	expect_true(file.exists(plist1))
+	xml1 = paste(readLines(plist1, warn = FALSE), collapse = "
+")
+
+	# Exactly 1 arrow-less red LineGraphic and red RTF text for its attached label
+	lineBlocks = strsplit(xml1, "<string>LineGraphic</string>", fixed = TRUE)[[1L]][-1L]
+	expect_equal(length(lineBlocks), nrow(g1$edges))
+	arrowless = 0L
+	srgbLines = 0L
+	for (blk in lineBlocks) {
+		tailPos = regexpr("<key>Tail</key>", blk, fixed = TRUE)[1L]
+		subBlk = if (tailPos > 0L) substr(blk, 1L, tailPos) else blk
+		if (!grepl("<key>HeadArrow</key>", subBlk, fixed = TRUE) && !grepl("<key>TailArrow</key>", subBlk, fixed = TRUE)) {
+			arrowless = arrowless + 1L
+		}
+		if (grepl("<string>srgb</string>", subBlk, fixed = TRUE)) {
+			srgbLines = srgbLines + 1L
+		}
+	}
+	expect_equal(arrowless, 1L)
+	expect_equal(srgbLines, 1L)
+	expect_true(grepl("\\red214\\green38\\blue41", xml1, fixed = TRUE))
+
+	if (nzchar(Sys.which("plutil"))) {
+		rc1 = system2("plutil", c("-lint", plist1), stdout = FALSE, stderr = FALSE)
+		expect_equal(rc1, 0L)
+	}
+
+	# Multi-variable selection model (self-loops + cross-variable red arc parallel to covariance)
+	msel2 = suppressMessages(umxRAM("selDemo2Graffle", data = sel,
+		umxPath(v.m. = c("IQ", "C", "EA")),
+		umxPath(from = c("IQ", "C"), to = "EA"),
+		umxPath("IQ", with = "C"),
+		selection = list(varNames = c("IQ", "C"), popCov = diag(2))
+	))
+	dot2 = suppressMessages(plot(msel2, file = NA))
+	g2 = xmu_dot_parse(dot2)
+	expect_equal(sum(g2$edges$dir == "none"), 3L)
+	expect_equal(sum(g2$edges$isUndir), 1L)
+	lay2 = xmu_graph_layout(g2, model = msel2, digraph = dot2)
+	eg2  = xmu_place_edges_and_labels(lay2$nodes, g2$edges, strip_zero = FALSE)
+	expect_equal(eg2$collisions, 0L)
+	# Leftmost upper predictor (C) has West regular loop (mag=4) and North/outer selection loop; zero collisions
+	manNodes2 = lay2$nodes[lay2$nodes$shape == "square", , drop = FALSE]
+	leftPred = manNodes2$id[which.min(manNodes2$x)]
+	leftVarIdx = which(eg2$edges$from == leftPred & eg2$edges$to == leftPred & eg2$edges$dir != "none")
+	expect_equal(length(leftVarIdx), 1L)
+	expect_equal(eg2$edges$headMagnet[leftVarIdx], 4L)
+
+	out2 = tempfile(fileext = ".graffle")
+	on.exit(unlink(out2), add = TRUE)
+	suppressMessages(plot(msel2, format = "graffle", file = out2))
+	ext2 = tempfile("graffle_sel2_")
+	on.exit(unlink(ext2, recursive = TRUE), add = TRUE)
+	utils::unzip(out2, exdir = ext2)
+	plist2 = file.path(ext2, "data.plist")
+	xml2 = paste(readLines(plist2, warn = FALSE), collapse = "
+")
+	lb2 = strsplit(xml2, "<string>LineGraphic</string>", fixed = TRUE)[[1L]][-1L]
+	al2 = 0L
+	srgb2 = 0L
+	for (blk in lb2) {
+		tailPos = regexpr("<key>Tail</key>", blk, fixed = TRUE)[1L]
+		subBlk = if (tailPos > 0L) substr(blk, 1L, tailPos) else blk
+		if (!grepl("<key>HeadArrow</key>", subBlk, fixed = TRUE) && !grepl("<key>TailArrow</key>", subBlk, fixed = TRUE)) {
+			al2 = al2 + 1L
+		}
+		if (grepl("<string>srgb</string>", subBlk, fixed = TRUE)) {
+			srgb2 = srgb2 + 1L
+		}
+	}
+	expect_equal(al2, 3L)
+	expect_equal(srgb2, 3L)
+	if (nzchar(Sys.which("plutil"))) {
+		rc2 = system2("plutil", c("-lint", plist2), stdout = FALSE, stderr = FALSE)
+		expect_equal(rc2, 0L)
+	}
+})
+
+
+test_that("resid = 'line' renders borderless plaintext residual stubs for manifests and latents", {
+	sel = umx_make_selection_data()$sel
+	msel = suppressMessages(umxRAM("selDemoResidLine", data = sel,
+		umxPath(v.m. = c("IQ", "C", "EA")),
+		umxPath(from = c("IQ", "C"), to = "EA"),
+		umxPath("IQ", with = "C"),
+		selection = list(varNames = "EA", popCov = 1.0)
+	))
+
+	dotLine = suppressMessages(plot(msel, file = NA, resid = "line"))
+	gLine = xmu_dot_parse(dotLine)
+	ptNodes = gLine$nodes[gLine$nodes$shape == "plaintext", , drop = FALSE]
+	expect_equal(nrow(ptNodes), 3L)
+	expect_true(all(c("EA_var", "C_var", "IQ_var") %in% ptNodes$id))
+
+	layLine = xmu_graph_layout(gLine, model = msel, digraph = dotLine)
+	egLine  = xmu_place_edges_and_labels(layLine$nodes, gLine$edges, strip_zero = FALSE)
+	expect_equal(egLine$collisions, 0L)
+
+	# Outcome stub EA_var sits below EA; upper predictor stubs C_var / IQ_var sit West / East
+	eaPn = layLine$nodes[layLine$nodes$id == "EA", ]
+	eaRn = layLine$nodes[layLine$nodes$id == "EA_var", ]
+	expect_equal(eaRn$x, eaPn$x)
+	expect_gt(eaRn$y, eaPn$y + eaPn$h / 2.0)
+	cPn = layLine$nodes[layLine$nodes$id == "C", ]
+	cRn = layLine$nodes[layLine$nodes$id == "C_var", ]
+	expect_equal(cRn$y, cPn$y)
+	expect_lt(cRn$x, cPn$x - cPn$w / 2.0)
+	iqPn = layLine$nodes[layLine$nodes$id == "IQ", ]
+	iqRn = layLine$nodes[layLine$nodes$id == "IQ_var", ]
+	expect_equal(iqRn$y, iqPn$y)
+	expect_gt(iqRn$x, iqPn$x + iqPn$w / 2.0)
+
+	# Red selection self-loop on EA still rotates to East (mag=3) since EA_var occupies South
+	selIdx = which(egLine$edges$from == "EA" & egLine$edges$to == "EA" & egLine$edges$dir == "none")
+	expect_equal(length(selIdx), 1L)
+	expect_equal(egLine$edges$headMagnet[selIdx], 3L)
+
+	# Write .graffle and verify plaintext nodes have no stroke and no fill (Draws = NO)
+	outLine = tempfile(fileext = ".graffle")
+	on.exit(unlink(outLine), add = TRUE)
+	suppressMessages(plot(msel, format = "graffle", resid = "line", file = outLine))
+	extLine = tempfile("graffle_resid_line_")
+	on.exit(unlink(extLine, recursive = TRUE), add = TRUE)
+	utils::unzip(outLine, exdir = extLine)
+	plistLine = file.path(extLine, "data.plist")
+	xmlLine = paste(readLines(plistLine, warn = FALSE), collapse = "
+")
+	expect_false(grepl("<string>Circle</string>", xmlLine, fixed = TRUE))
+	if (nzchar(Sys.which("plutil"))) {
+		expect_equal(system2("plutil", c("-lint", plistLine), stdout = FALSE, stderr = FALSE), 0L)
+	}
+
+	# Factor model with resid = "line": latent g_var sits ABOVE g, manifest *_var sit BELOW x1..x5
+	data(demoOneFactor)
+	m1 = suppressMessages(umxRAM("oneFacResidLine", data = demoOneFactor, type = "cov",
+		umxPath("g", to = names(demoOneFactor)),
+		umxPath(var = names(demoOneFactor)),
+		umxPath(var = "g", fixedAt = 1.0)
+	))
+	dotF = suppressMessages(plot(m1, file = NA, resid = "line"))
+	gF = xmu_dot_parse(dotF)
+	layF = xmu_graph_layout(gF, model = m1, digraph = dotF)
+	egF  = xmu_place_edges_and_labels(layF$nodes, gF$edges, strip_zero = TRUE)
+	expect_equal(egF$collisions, 0L)
+	gNode  = layF$nodes[layF$nodes$id == "g", ]
+	gvNode = layF$nodes[layF$nodes$id == "g_var", ]
+	expect_equal(gvNode$x, gNode$x)
+	expect_lt(gvNode$y, gNode$y - gNode$h / 2.0)
+	x1Node  = layF$nodes[layF$nodes$id == "x1", ]
+	x1vNode = layF$nodes[layF$nodes$id == "x1_var", ]
+	expect_equal(x1vNode$x, x1Node$x)
+	expect_gt(x1vNode$y, x1Node$y + x1Node$h / 2.0)
+})

@@ -62,7 +62,7 @@ Assumes the model has a group called "MZ" inside.
 }
 \details{
 If you use umx_set_plot_format("graphviz"), they will open in a graphviz helper app (if installed).
-The commercial application \dQuote{OmniGraffle} is great for editing these images.
+We support OmniGraffle.app directly with \code{umx_set_plot_format("graffle")} (and \code{plot(..., format = "graffle")} for RAM/twin models).
 On unix and windows, \code{\link[=plot]{plot()}} will create a pdf and open it in your default pdf reader.
 }
 \examples{
