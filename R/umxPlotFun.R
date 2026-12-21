@@ -16,6 +16,9 @@
 #' `umxPlotFun("P = a*Q + b", x = "Q")`; remaining symbols must have values
 #' where the plot is drawn. Bind leftover symbols to values as arguments, e.g.
 #' `umxPlotFun("alice = bob^2+c", x = "bob", c = 5)`.
+#' An equation is written with `=`, e.g. `"margin = 1-(cogs/price)"`. A `~` stops
+#' with that string rewritten using `=`. Do not pass `y`: the left-hand name is
+#' the vertical axis, and `ylab` overrides it.
 #'
 #' @param fun Function(s) to plot. Takes strings like c("3 + sin(x)^2", "cos(x)"), equations like "P = 100 - Q", or function objects.
 #' @param min x-range min.
@@ -27,6 +30,7 @@
 #' @param logY Set to "log" or "log10" to transform y coordinate.
 #' @param p Optional plot onto which to draw the function(s).
 #' @param x Optional name of the horizontal-axis variable when a string has several right-hand-side symbols and no `x`, e.g. `x = "Q"`. Not needed when values leave exactly one symbol free.
+#' @param y Not accepted. Passing `y` stops. The vertical-axis name is the left-hand side of an equation. Use `ylab` to override that title.
 #' @param ... Named single-number values for remaining right-hand-side symbols, e.g. `c = 5`. Names matching no plotted symbol warn.
 #' @return A ggplot graph object
 #' @export
@@ -54,7 +58,7 @@
 #' umxPlotFun("gamma = radius^2+c", c = 5)
 #' }
 #'
-umxPlotFun <- function(fun = c("sin(x)", "cos(x)"), min = -1, max = 5, xlab = NULL, ylab = NULL, title = NULL, logY = c("no", "log", "log10"), logX = c("no", "log", "log10"), p = NULL, x = NULL, ...) {
+umxPlotFun <- function(fun = c("sin(x)", "cos(x)"), min = -1, max = 5, xlab = NULL, ylab = NULL, title = NULL, logY = c("no", "log", "log10"), logX = c("no", "log", "log10"), p = NULL, x = NULL, y = NULL, ...) {
     logY = xmu_match.arg(logY, c("no", "log", "log10"), check = FALSE)
     logX = xmu_match.arg(logX, c("no", "log", "log10"), check = FALSE)
 
@@ -79,6 +83,45 @@ umxPlotFun <- function(fun = c("sin(x)", "cos(x)"), min = -1, max = 5, xlab = NU
 
     if (inherits(fun, "numeric")) {
         stop("If you write a function symbolically, you need to put it in quotes, e.g. 'x^2'")
+    }
+
+    equationStrings = character()
+    if (is.character(fun)) {
+        equationStrings = fun
+    } else if (is.list(fun)) {
+        for (i in seq_along(fun)) {
+            if (is.character(fun[[i]])) {
+                equationStrings = c(equationStrings, fun[[i]])
+            }
+        }
+    }
+    for (i in seq_along(equationStrings)) {
+        rawString = equationStrings[i]
+        if (!grepl("~", rawString, fixed = TRUE)) {
+            next
+        }
+        rewritten = sub("~", "=", rawString, fixed = TRUE)
+        leftOfTilde = trimws(strsplit(rawString, "~", fixed = TRUE)[[1]][1])
+        nameOnLeft = grepl("^([A-Za-z]|[.][A-Za-z])[A-Za-z0-9._]*$", leftOfTilde)
+        if (nameOnLeft) {
+            stop(paste0("umxPlotFun: '", rawString, "' uses '~'. Write the equation with '=', e.g. '", rewritten, "'. The name on the left is the vertical axis."))
+        }
+        stop(paste0("umxPlotFun: '", rawString, "' uses '~'. Write the equation with '=', e.g. '", rewritten, "'."))
+    }
+    if (!missing(y)) {
+        lhsExample = ""
+        for (i in seq_along(equationStrings)) {
+            rawString = equationStrings[i]
+            splitEq = strsplit(rawString, "=", fixed = TRUE)[[1]]
+            if (length(splitEq) >= 2L && grepl("^([A-Za-z]|[.][A-Za-z])[A-Za-z0-9._]*$", trimws(splitEq[1]))) {
+                lhsExample = rawString
+                break
+            }
+        }
+        if (lhsExample != "") {
+            stop(paste0("umxPlotFun: no need for y =. In '", lhsExample, "' the name on the left is the vertical axis. Use ylab = to override it."))
+        }
+        stop("umxPlotFun: no need for y =. Use ylab = to name the vertical axis.")
     }
 
     # 1. Normalize 'fun' into a standard named list of functions

@@ -447,6 +447,13 @@ test_that("umxPlotFun recodes arbitrary symbols to x", {
 	expect_error(umxPlotFun("alice = bob^2+c", bob = 2, c = 5), "can't tell")
 	expect_error(umxPlotFun("P = a*Q + b", a = 1), "can't tell")
 	expect_error(umxPlotFun("alice = bob^2+c", x = "nothere", c = 5), "can't tell")
+
+	expect_error(umxPlotFun("margin ~ 1-(cogs/price)", x = "price", cogs = 8), "margin = 1-\\(cogs/price\\)")
+	expect_error(umxPlotFun(list("margin ~ 1-(cogs/price)"), x = "price", cogs = 8), "vertical axis")
+	expect_error(umxPlotFun("~ price", x = "price"), "Write the equation with '='")
+	expect_error(umxPlotFun("margin = 1-(cogs/price)", x = "price", y = "margin", cogs = 8), "no need for y")
+	expect_error(umxPlotFun("sin(x)", y = "margin"), "ylab")
+	expect_error(umxPlotFun("margin ~ 1-(cogs/price)", x = "price", y = "margin", cogs = 8), "uses '~'")
 })
 
 test_that("umx_score_scale_get_base_names drops original names", {

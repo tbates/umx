@@ -15,6 +15,7 @@ umxPlotFun(
   logX = c("no", "log", "log10"),
   p = NULL,
   x = NULL,
+  y = NULL,
   ...
 )
 }
@@ -39,6 +40,8 @@ umxPlotFun(
 
 \item{x}{Optional name of the horizontal-axis variable when a string has several right-hand-side symbols and no \code{x}, e.g. \code{x = "Q"}. Not needed when values leave exactly one symbol free.}
 
+\item{y}{Not accepted. Passing \code{y} stops. The vertical-axis name is the left-hand side of an equation. Use \code{ylab} to override that title.}
+
 \item{...}{Named single-number values for remaining right-hand-side symbols, e.g. \code{c = 5}. Names matching no plotted symbol warn.}
 }
 \value{
@@ -61,6 +64,9 @@ plots against \code{bob}. Otherwise name the horizontal variable with \code{x}, 
 \code{umxPlotFun("P = a*Q + b", x = "Q")}; remaining symbols must have values
 where the plot is drawn. Bind leftover symbols to values as arguments, e.g.
 \code{umxPlotFun("alice = bob^2+c", x = "bob", c = 5)}.
+An equation is written with \code{=}, e.g. \code{"margin = 1-(cogs/price)"}. A \code{~} stops
+with that string rewritten using \code{=}. Do not pass \code{y}: the left-hand name is
+the vertical axis, and \code{ylab} overrides it.
 }
 \examples{
 \dontrun{
