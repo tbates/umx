@@ -463,3 +463,79 @@ test_that("resid = 'line' renders borderless plaintext residual stubs for manife
 	expect_equal(x1vNode$x, x1Node$x)
 	expect_gt(x1vNode$y, x1Node$y + x1Node$h / 2.0)
 })
+
+test_that("self-loops and resid='line' stubs group with parent nodes using AbsoluteRotation and floating straight arrows", {
+	sel = umx_make_selection_data()$sel
+	msel = suppressMessages(umxRAM("selDemoGroupTest", data = sel,
+		umxPath(v.m. = c("IQ", "C", "EA")),
+		umxPath(from = c("IQ", "C"), to = "EA"),
+		umxPath("IQ", with = "C"),
+		selection = list(varNames = "EA", popCov = 1.0)
+	))
+
+	# 1. resid = "circle": straight directed paths and C <-> IQ omit hardcoded magnets; self-loops keep cardinal magnets
+	dotC = suppressMessages(plot(msel, file = NA, resid = "circle"))
+	gC   = xmu_dot_parse(dotC)
+	layC = xmu_graph_layout(gC, model = msel, digraph = dotC)
+	egC  = xmu_place_edges_and_labels(layC$nodes, gC$edges, strip_zero = FALSE)
+	expect_equal(egC$collisions, 0L)
+
+	straightIdx = which(egC$edges$lineType == 0L)
+	expect_gt(length(straightIdx), 0L)
+	expect_true(all(is.na(egC$edges$headMagnet[straightIdx])))
+	expect_true(all(is.na(egC$edges$tailMagnet[straightIdx])))
+
+	covIdx = which(egC$edges$isCov & !egC$edges$isSelfLoop)
+	expect_equal(length(covIdx), 1L)
+	expect_true(is.na(egC$edges$headMagnet[covIdx]))
+	expect_true(is.na(egC$edges$tailMagnet[covIdx]))
+
+	loopIdx = which(egC$edges$isSelfLoop)
+	expect_equal(length(loopIdx), 4L)
+	expect_true(all(!is.na(egC$edges$headMagnet[loopIdx])))
+	expect_true(all(!is.na(egC$edges$tailMagnet[loopIdx])))
+
+	outC = tempfile(fileext = ".graffle")
+	on.exit(unlink(outC), add = TRUE)
+	suppressMessages(plot(msel, format = "graffle", resid = "circle", file = outC))
+	extC = tempfile("graffle_grp_c_")
+	on.exit(unlink(extC, recursive = TRUE), add = TRUE)
+	utils::unzip(outC, exdir = extC)
+	plistC = file.path(extC, "data.plist")
+	xmlC = paste(readLines(plistC, warn = FALSE), collapse = "\n")
+
+	# Exactly 3 Groups (EA, C, IQ); triangle 'one' stays ungrouped; AbsoluteRotation enabled
+	nGroupsC = length(strsplit(xmlC, "<string>Group</string>", fixed = TRUE)[[1L]]) - 1L
+	expect_equal(nGroupsC, 3L)
+	expect_true(grepl("<key>AbsoluteRotation</key>\\s*<true/>", xmlC, perl = TRUE))
+	if (nzchar(Sys.which("plutil"))) {
+		expect_equal(system2("plutil", c("-lint", plistC), stdout = FALSE, stderr = FALSE), 0L)
+	}
+
+	# 2. resid = "line": plaintext stubs group with EA, C, IQ; straight arrows & stubs have no hardcoded magnets
+	dotL = suppressMessages(plot(msel, file = NA, resid = "line"))
+	gL   = xmu_dot_parse(dotL)
+	layL = xmu_graph_layout(gL, model = msel, digraph = dotL)
+	egL  = xmu_place_edges_and_labels(layL$nodes, gL$edges, strip_zero = FALSE)
+	expect_equal(egL$collisions, 0L)
+
+	straightL = which(egL$edges$lineType == 0L)
+	expect_true(all(is.na(egL$edges$headMagnet[straightL])))
+	expect_true(all(is.na(egL$edges$tailMagnet[straightL])))
+
+	outL = tempfile(fileext = ".graffle")
+	on.exit(unlink(outL), add = TRUE)
+	suppressMessages(plot(msel, format = "graffle", resid = "line", file = outL))
+	extL = tempfile("graffle_grp_l_")
+	on.exit(unlink(extL, recursive = TRUE), add = TRUE)
+	utils::unzip(outL, exdir = extL)
+	plistL = file.path(extL, "data.plist")
+	xmlL = paste(readLines(plistL, warn = FALSE), collapse = "\n")
+
+	nGroupsL = length(strsplit(xmlL, "<string>Group</string>", fixed = TRUE)[[1L]]) - 1L
+	expect_equal(nGroupsL, 3L)
+	expect_true(grepl("<key>AbsoluteRotation</key>\\s*<true/>", xmlL, perl = TRUE))
+	if (nzchar(Sys.which("plutil"))) {
+		expect_equal(system2("plutil", c("-lint", plistL), stdout = FALSE, stderr = FALSE), 0L)
+	}
+})

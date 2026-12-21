@@ -1336,6 +1336,28 @@ xmu_circle_edge_pt <- function(cx, cy, r, tx, ty) {
 	return(c(cx + r * dx / d, cy + r * dy / d))
 }
 
+#' Compute intersection of a ray from rectangle center (cx, cy) to (tx, ty) (internal)
+#'
+#' @param cx Rectangle center x.
+#' @param cy Rectangle center y.
+#' @param w Rectangle width.
+#' @param h Rectangle height.
+#' @param tx Target x.
+#' @param ty Target y.
+#' @return Numeric length-2 vector `c(x, y)`.
+#' @noRd
+xmu_rect_edge_pt <- function(cx, cy, w, h, tx, ty) {
+	dx = tx - cx
+	dy = ty - cy
+	if (abs(dx) < 1e-9 && abs(dy) < 1e-9) {
+		return(c(cx, cy))
+	}
+	sx = if (abs(dx) > 1e-9) (w / 2.0) / abs(dx) else Inf
+	sy = if (abs(dy) > 1e-9) (h / 2.0) / abs(dy) else Inf
+	s = min(sx, sy)
+	return(c(cx + s * dx, cy + s * dy))
+}
+
 #' Check whether two axis-aligned boxes overlap with padding (internal)
 #'
 #' @param b1 Numeric vector `c(x, y, w, h)`.
@@ -1553,17 +1575,13 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 				pairHasDown = any(!edges$isSelfLoop & !edges$isCov & !(hasUndirCol & edges$isUndir) &
 					(edges$from %in% c(tn$id, hn$id)) & nodes$y[match(edges$to, nodes$id)] > tn$y + 10.0)
 				if (!hasBetween && pairHasDown && tn$shape == "square" && hn$shape == "square") {
-					# Connect directly across open corridor via East <-> West magnets with gentle bow
+					# Connect directly across open corridor with gentle bow (no hardcoded magnets so drag/rotate re-routes cleanly)
 					if (tn$x < hn$x) {
 						p1 = c(tn$x + tn$w / 2.0, tn$y)
 						p2 = c(hn$x - hn$w / 2.0, hn$y)
-						tailMagnet[i] = 3L
-						headMagnet[i] = 4L
 					} else {
 						p1 = c(tn$x - tn$w / 2.0, tn$y)
 						p2 = c(hn$x + hn$w / 2.0, hn$y)
-						tailMagnet[i] = 4L
-						headMagnet[i] = 3L
 					}
 					bowDir = ifelse(arcSlot %% 2L == 1L, -1.0, 1.0)
 					bowAmp = 22.0 + 24.0 * floor((arcSlot - 1L) / 2.0)
@@ -1634,53 +1652,16 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 		}
 
 		# Straight directed path (single-headed SEM arrows are always straight lines)
+		# Leave headMagnet/tailMagnet NA so OmniGraffle slides endpoints smoothly on drag/rotate
 		lineType[i] = 0L
-		# Manifest rectangles pin cleanly to top-center (Info=2) or bottom-center (Info=1)
-		if (hn$shape == "square" || hn$shape == "plaintext") {
-			if (tn$y < hn$y - 10.0) {
-				headMagnet[i] = 2L
-				hx = hn$x
-				hy = hn$y - hn$h / 2.0
-			} else if (tn$y > hn$y + 10.0) {
-				headMagnet[i] = 1L
-				hx = hn$x
-				hy = hn$y + hn$h / 2.0
-			} else if (tn$x < hn$x) {
-				headMagnet[i] = 4L
-				hx = hn$x - hn$w / 2.0
-				hy = hn$y
-			} else {
-				headMagnet[i] = 3L
-				hx = hn$x + hn$w / 2.0
-				hy = hn$y
-			}
-		} else {
-			hx = hn$x
-			hy = hn$y
-		}
-
 		if (tn$shape == "circle") {
-			tp = xmu_circle_edge_pt(tn$x, tn$y, tn$w / 2.0, hx, hy)
+			tp = xmu_circle_edge_pt(tn$x, tn$y, tn$w / 2.0, hn$x, hn$y)
 			tx = tp[1L]
 			ty = tp[2L]
 		} else if (tn$shape == "square" || tn$shape == "plaintext") {
-			if (hy > tn$y + 10.0) {
-				tailMagnet[i] = 1L
-				tx = tn$x
-				ty = tn$y + tn$h / 2.0
-			} else if (hy < tn$y - 10.0) {
-				tailMagnet[i] = 2L
-				tx = tn$x
-				ty = tn$y - tn$h / 2.0
-			} else if (hx < tn$x) {
-				tailMagnet[i] = 4L
-				tx = tn$x - tn$w / 2.0
-				ty = tn$y
-			} else {
-				tailMagnet[i] = 3L
-				tx = tn$x + tn$w / 2.0
-				ty = tn$y
-			}
+			tp = xmu_rect_edge_pt(tn$x, tn$y, tn$w, tn$h, hn$x, hn$y)
+			tx = tp[1L]
+			ty = tp[2L]
 		} else {
 			tx = tn$x
 			ty = tn$y + tn$h / 2.0
@@ -1690,6 +1671,13 @@ xmu_place_edges_and_labels <- function(nodes, edges, strip_zero = TRUE) {
 			hp = xmu_circle_edge_pt(hn$x, hn$y, hn$w / 2.0, tx, ty)
 			hx = hp[1L]
 			hy = hp[2L]
+		} else if (hn$shape == "square" || hn$shape == "plaintext") {
+			hp = xmu_rect_edge_pt(hn$x, hn$y, hn$w, hn$h, tx, ty)
+			hx = hp[1L]
+			hy = hp[2L]
+		} else {
+			hx = hn$x
+			hy = hn$y - hn$h / 2.0
 		}
 
 		pointsList[[i]] = list(c(tx, ty), c(hx, hy))
@@ -1922,9 +1910,10 @@ xmu_graffle_rtf <- function(text, sizePt = 12.0, bold = FALSE, sub = NULL, font 
 #'
 #' Produces a modern zipped `data.plist` (`GraphDocumentVersion = 16`,
 #' `FileType = "zipped"`, `graffleDocumentFormatKey = 3`) so OmniGraffle 7+
-#' opens the diagram without a format-upgrade dialog. All shapes, magnetic
-#' lines, covariance arcs, and line-attached opaque-white labels are flat and
-#' ungrouped.
+#' opens the diagram without a format-upgrade dialog. Nodes that carry
+#' self-loops or dedicated `resid = "line"` plaintext stubs are grouped with
+#' those variance graphics and tagged `AbsoluteRotation = TRUE` so dragging or
+#' rotating a variable moves its variance cleanly while keeping text upright.
 #'
 #' @param layout Layout list from `xmu_graph_layout()`.
 #' @param edgeGeom Edge geometry list from `xmu_place_edges_and_labels()`.
@@ -2032,6 +2021,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 		sp = xmu_graffle_split_sub(nd$label, shape = nd$shape, subscripts = subscripts)
 
 		g = list(
+			AbsoluteRotation = TRUE,
 			Bounds = boundsStr(nd$x - nd$w / 2.0, nd$y - nd$h / 2.0, nd$w, nd$h),
 			Class = "ShapedGraphic",
 			FontInfo = xmu_plist_dict(list(Color = ggCol(0), Font = "HelveticaNeue", Size = fontPt)),
@@ -2045,6 +2035,12 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				Text = xmu_graffle_rtf(sp$base, sizePt = fontPt, bold = isBold, sub = sp$sub),
 				TextAlongPathGlyphAnchor = "center"
 			))
+		)
+
+		# Attach cardinal magnets only when an incident edge explicitly pins a magnet (self-loops or same-row arches)
+		needsMags = nrow(edges) > 0L && any(
+			(!is.na(edges$tailMagnet) & edges$from == nd$id) |
+			(!is.na(edges$headMagnet) & edges$to == nd$id)
 		)
 
 		if (nd$shape == "plaintext") {
@@ -2063,20 +2059,18 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				TextAlongPathGlyphAnchor = "center",
 				VerticalPad = 1L
 			))
-			g$Magnets = xmu_plist_array(c("{0, 1}", "{0, -1}", "{1, 0}", "{-1, 0}"))
 		} else if (nd$shape == "circle") {
 			g$Shape = "Circle"
-			# Give circles top/bottom magnets ONLY if they participate in covariances, undirected paths, or self-loops
-			undirVec = if ("isUndir" %in% names(edges)) edges$isUndir else rep(FALSE, nrow(edges))
-			needsMags = any((edges$isCov | undirVec | edges$isSelfLoop) & (edges$from == nd$id | edges$to == nd$id))
 			if (needsMags) {
 				g$Magnets = xmu_plist_array(c("{0, 1}", "{0, -1}", "{1, 0}", "{-1, 0}"))
 			}
 		} else if (nd$shape == "triangle") {
 			g$Shape = "VerticalTriangle"
 		} else {
-			# Rectangle (default Shape in OmniGraffle) with 4 cardinal magnets
-			g$Magnets = xmu_plist_array(c("{0, 1}", "{0, -1}", "{1, 0}", "{-1, 0}"))
+			# Rectangle (default Shape in OmniGraffle)
+			if (needsMags) {
+				g$Magnets = xmu_plist_array(c("{0, 1}", "{0, -1}", "{1, 0}", "{-1, 0}"))
+			}
 		}
 
 		nodeGraphics[[i]] = xmu_plist_dict(g)
@@ -2085,7 +2079,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 	# 2. Build line graphics and attached opaque-white line labels
 	nEdges = nrow(edges)
 	lineGraphics  = vector("list", nEdges)
-	labelGraphics = list()
+	edgeLabelObjs = vector("list", nEdges)
 
 	for (i in seq_len(nEdges)) {
 		lid = allocId()
@@ -2202,6 +2196,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				bx = c(midPt[1L] - sz$w / 2.0, midPt[2L] - sz$h / 2.0, sz$w, sz$h)
 			}
 			lblObj = xmu_plist_dict(list(
+				AbsoluteRotation = TRUE,
 				Bounds = boundsStr(bx[1L], bx[2L], bx[3L], bx[4L]),
 				Class = "ShapedGraphic",
 				FitText = "YES",
@@ -2226,7 +2221,7 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 				)),
 				Wrap = "NO"
 			))
-			labelGraphics[[length(labelGraphics) + 1L]] = lblObj
+			edgeLabelObjs[[i]] = lblObj
 		}
 	}
 
@@ -2245,8 +2240,81 @@ xmu_graffle_write <- function(layout, edgeGeom, file, sheetTitle = "SEM Diagram"
 		}
 	}
 
-	# Front-to-back z-order in OmniGraffle: labels on top -> nodes -> lines underneath
-	allGraphics = c(labelGraphics, nodeGraphics, lineGraphics)
+	# Group each node with its self-loops (and any dedicated degree-1 plaintext residual stub)
+	# so dragging/rotating a variable carries its variance graphics while keeping text upright
+	residParentOfNode = rep(NA_integer_, nNodes)
+	edgeGroupOwner    = rep(NA_integer_, nEdges)
+	for (e in seq_len(nEdges)) {
+		if (isTRUE(edges$isSelfLoop[e])) {
+			edgeGroupOwner[e] = match(edges$from[e], nodes$id)
+		}
+	}
+	for (r in seq_len(nNodes)) {
+		if (nodes$shape[r] != "plaintext") {
+			next
+		}
+		inc = which(edges$from == nodes$id[r] | edges$to == nodes$id[r])
+		if (length(inc) == 1L && !isTRUE(edges$isSelfLoop[inc])) {
+			pId = ifelse(edges$from[inc] == nodes$id[r], edges$to[inc], edges$from[inc])
+			pIdx = match(pId, nodes$id)
+			if (!is.na(pIdx) && nodes$shape[pIdx] != "plaintext") {
+				residParentOfNode[r] = pIdx
+				edgeGroupOwner[inc]  = pIdx
+			}
+		}
+	}
+
+	topLabels = list()
+	topLines  = list()
+	for (e in seq_len(nEdges)) {
+		if (is.na(edgeGroupOwner[e])) {
+			topLines[[length(topLines) + 1L]] = lineGraphics[[e]]
+			if (!is.null(edgeLabelObjs[[e]])) {
+				topLabels[[length(topLabels) + 1L]] = edgeLabelObjs[[e]]
+			}
+		}
+	}
+
+	topNodesOrGroups = list()
+	for (i in seq_len(nNodes)) {
+		if (!is.na(residParentOfNode[i])) {
+			next
+		}
+		ownedEdges = which(edgeGroupOwner == i)
+		ownedResid = which(residParentOfNode == i)
+		if (length(ownedEdges) > 0L || length(ownedResid) > 0L) {
+			grpLbls  = list()
+			grpLines = list()
+			for (e in ownedEdges) {
+				grpLines[[length(grpLines) + 1L]] = lineGraphics[[e]]
+				if (!is.null(edgeLabelObjs[[e]])) {
+					grpLbls[[length(grpLbls) + 1L]] = edgeLabelObjs[[e]]
+				}
+			}
+			grpResid = list()
+			for (r in ownedResid) {
+				grpResid[[length(grpResid) + 1L]] = nodeGraphics[[r]]
+			}
+			# Front-to-back inside Group: loop labels -> resid text -> node shape -> variance lines
+			grpChildren = c(grpLbls, grpResid, list(nodeGraphics[[i]]), grpLines)
+			grpObj = xmu_plist_dict(list(
+				Class = "Group",
+				Graphics = xmu_plist_array(grpChildren),
+				ID = allocId(),
+				Style = xmu_plist_dict(list(
+					fill = xmu_plist_dict(list(Draws = "NO")),
+					shadow = xmu_plist_dict(list(Draws = "NO")),
+					stroke = xmu_plist_dict(list(Draws = "NO"))
+				))
+			))
+			topNodesOrGroups[[length(topNodesOrGroups) + 1L]] = grpObj
+		} else {
+			topNodesOrGroups[[length(topNodesOrGroups) + 1L]] = nodeGraphics[[i]]
+		}
+	}
+
+	# Front-to-back z-order in OmniGraffle: external labels -> nodes/groups -> external lines
+	allGraphics = c(topLabels, topNodesOrGroups, topLines)
 	W = round(maxX)
 	H = round(maxY)
 
