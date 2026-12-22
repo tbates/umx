@@ -156,7 +156,7 @@ utils::globalVariables(c(
 	'ai', 'ci', 'ei',
 
 	'a_cp', 'c_cp', 'e_cp',
-	'A_cp', 'C_cp', 'E_cp', 
+	'A_cp', 'C_cp', 'E_cp',
 
 	'ACE', 'AC', "ACf", "ACm", 'hAC', 'hACf', 'hACm',
 	'ACEf', "ACEm",
@@ -307,7 +307,12 @@ utils::globalVariables(c(
 
 	# umxRAM selection algebras/constraints (mxAlgebra NSE symbols)
 	'sel_e', 'sel_I', 'sel_E', 'popVar_sel', 'popVar_sel_target',
-	'impCov_sel_vech', 'popCov_sel_vech'
+	'impCov_sel_vech', 'popCov_sel_vech',
+
+	# Used in umxNLCFA (mxAlgebra NSE symbols and ggplot2 aes mappings)
+	'W', 'onesQ', 'm0Const', 'epsG', 'shEps', 'muY', 'sdY',
+	'gGrid', 'yGrid', 'uGrid', 'shU', 'chU',
+	'gVal', 'yVal', 'curveType', 'indicator'
 	
 ))
 
@@ -337,6 +342,7 @@ methods::setClass("MxModelSexLim" , contains = "MxModel")
 methods::setClass("MxModelSimplex", contains = "MxModel")
 methods::setClass("MxModelGSEM"   , contains = "MxModel")
 methods::setClass("MxModelLGCM"   , contains = "MxModel")
+methods::setClass("MxModelNLCFA"  , contains = "MxModel")
 
 # umxGSEM builds via umxRAM (MxRAMModel). as() has no default RAM -> GSEM path
 # when GSEM contains MxModel (new() + RAM init is the empty-name crash).
