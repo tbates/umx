@@ -312,3 +312,62 @@ test_that("GxEbiv summary returns the model", {
 		message = function(m) invokeRestart("muffleMessage")))
 	expect_true(is(res, "MxModelGxEbiv"))
 })
+
+test_that("GxEbiv emits Murray et al. (2016) skew x correlation warning on skewed correlated DVs only", {
+	set.seed(36)
+	nFam = 120
+	ht1 = rnorm(nFam)
+	ht2 = 0.5 * ht1 + rnorm(nFam, sd = 0.86)
+
+	# Positive skew + positive r -> positive spurious bias direction
+	wtPos1 = exp(0.6 * ht1 + rnorm(nFam, sd = 0.7))
+	wtPos2 = exp(0.6 * ht2 + rnorm(nFam, sd = 0.7))
+	mzPos = data.frame(ht1 = ht1[1:60], ht2 = ht2[1:60], wt1 = wtPos1[1:60], wt2 = wtPos2[1:60])
+	dzPos = data.frame(ht1 = ht1[61:120], ht2 = ht2[61:120], wt1 = wtPos1[61:120], wt2 = wtPos2[61:120])
+	expect_warning(
+		withCallingHandlers(
+			umxGxEbiv(selDVs = "wt", selDefs = "ht", dzData = dzPos, mzData = mzPos, sep = "", autoRun = FALSE),
+			message = function(m) invokeRestart("muffleMessage")
+		),
+		"spurious positive GxE.*Murray et al., 2016"
+	)
+
+	# Negative skew + positive r -> negative spurious bias direction
+	mzNeg = data.frame(ht1 = -mzPos$ht1, ht2 = -mzPos$ht2, wt1 = -mzPos$wt1, wt2 = -mzPos$wt2)
+	dzNeg = data.frame(ht1 = -dzPos$ht1, ht2 = -dzPos$ht2, wt1 = -dzPos$wt1, wt2 = -dzPos$wt2)
+	expect_warning(
+		withCallingHandlers(
+			umxGxEbiv(selDVs = "wt", selDefs = "ht", dzData = dzNeg, mzData = mzNeg, sep = "", autoRun = FALSE),
+			message = function(m) invokeRestart("muffleMessage")
+		),
+		"spurious negative GxE.*Murray et al., 2016"
+	)
+
+	# Normal correlated DV -> no Murray warning
+	wtNorm1 = 0.6 * ht1 + rnorm(nFam, sd = 0.7)
+	wtNorm2 = 0.6 * ht2 + rnorm(nFam, sd = 0.7)
+	mzNorm = data.frame(ht1 = ht1[1:60], ht2 = ht2[1:60], wt1 = wtNorm1[1:60], wt2 = wtNorm2[1:60])
+	dzNorm = data.frame(ht1 = ht1[61:120], ht2 = ht2[61:120], wt1 = wtNorm1[61:120], wt2 = wtNorm2[61:120])
+	wNorm = character(0)
+	withCallingHandlers(
+		umxGxEbiv(selDVs = "wt", selDefs = "ht", dzData = dzNorm, mzData = mzNorm, sep = "", autoRun = FALSE),
+		message = function(m) invokeRestart("muffleMessage"),
+		warning = function(w) { wNorm <<- c(wNorm, conditionMessage(w)); invokeRestart("muffleWarning") }
+	)
+	expect_false(any(grepl("Murray et al", wNorm, fixed = TRUE)))
+
+	# Skewed uncorrelated DV -> no Murray warning
+	wtUnc1 = exp(rnorm(nFam, sd = 0.9))
+	wtUnc2 = exp(rnorm(nFam, sd = 0.9))
+	htOrth1 = as.numeric(residuals(stats::lm(ht1 ~ wtUnc1 + wtUnc2)))
+	htOrth2 = as.numeric(residuals(stats::lm(ht2 ~ wtUnc1 + wtUnc2)))
+	mzUnc = data.frame(ht1 = htOrth1[1:60], ht2 = htOrth2[1:60], wt1 = wtUnc1[1:60], wt2 = wtUnc2[1:60])
+	dzUnc = data.frame(ht1 = htOrth1[61:120], ht2 = htOrth2[61:120], wt1 = wtUnc1[61:120], wt2 = wtUnc2[61:120])
+	wUnc = character(0)
+	withCallingHandlers(
+		umxGxEbiv(selDVs = "wt", selDefs = "ht", dzData = dzUnc, mzData = mzUnc, sep = "", autoRun = FALSE),
+		message = function(m) invokeRestart("muffleMessage"),
+		warning = function(w) { wUnc <<- c(wUnc, conditionMessage(w)); invokeRestart("muffleWarning") }
+	)
+	expect_false(any(grepl("Murray et al", wUnc, fixed = TRUE)))
+})

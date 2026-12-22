@@ -86,6 +86,7 @@ Other Plotting functions:
 \code{\link[=umxPlotGxEbiv]{umxPlotGxEbiv()}},
 \code{\link[=umxPlotIP]{umxPlotIP()}},
 \code{\link[=umxPlotIP_DE]{umxPlotIP_DE()}},
+\code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}},
 \code{\link[=umxPlotPredict]{umxPlotPredict()}},
 \code{\link[=umxPlotSexLim]{umxPlotSexLim()}},
 \code{\link[=umxPlotSimplex]{umxPlotSimplex()}}

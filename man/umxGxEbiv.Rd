@@ -110,6 +110,19 @@ moderated path crosses zero. If a moderator loading (\code{a11}, \code{c11}, or 
 corresponding common (\code{21}, \code{Beta1}) and unique (\code{22}, \code{Beta2}) paths on the trait are
 rotationally non-identified; fix the \code{21} and \code{Beta1} paths to 0 via \code{\link[=umxModify]{umxModify()}} before
 interpreting unique moderation.
+
+\strong{Phenotype scaling and skewness (Murray et al., 2016):}
+Bivariate GxE estimates are also sensitive to the measurement scale of the dependent
+variable. When a phenotype is skewed and correlated with the moderator, mean differences
+across the moderator fall into stretched or compressed tails of the scale, which can induce
+spurious GxE moderation (in the direction of \code{sign(skew) * sign(r)}) or mask and reverse
+true effects. Even high correlation between raw and rescaled scores (\code{r > 0.97}) does not
+protect against scaling artifacts. When the DV is substantially skewed and correlated with
+the moderator, \code{umxGxEbiv} emits a diagnostic warning rather than auto-transforming the DV,
+because genuine GxE itself induces marginal non-normality and blindly normalizing can
+attenuate true moderation. As a sensitivity check, Murray et al. (2016) recommend comparing
+results against IRT factor scores for polytomous item-level scales or a normalizing
+transformation (e.g., \code{log10}) for binary or short scales.
 }
 \examples{
 require(umx)
@@ -145,6 +158,10 @@ umxReduce(m1)
 \item van der Sluis, S., Posthuma, D., & Dolan, C. V. (2012). A note on false positives and
 power in G x E modelling of twin data. \emph{Behavior Genetics},
 \strong{42}, 170-186. \doi{10.1007/s10519-011-9480-3}.
+\item Murray, A. L., Molenaar, D., Johnson, W., & Krueger, R. F. (2016). Dependence of
+Gene-by-Environment Interactions (GxE) on Scaling: Comparing the Use of Sum Scores,
+Transformed Sum Scores and IRT Scores for the Phenotype in Tests of GxE.
+\emph{Behavior Genetics}, \strong{46}, 552-572. \doi{10.1007/s10519-016-9783-5}.
 }
 }
 \seealso{

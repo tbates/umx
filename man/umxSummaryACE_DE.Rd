@@ -81,6 +81,7 @@ Other Reporting functions:
 \code{\link[=umxRotate]{umxRotate()}},
 \code{\link[=umxSummaryCP_DE]{umxSummaryCP_DE()}},
 \code{\link[=umxSummaryIP_DE]{umxSummaryIP_DE()}},
+\code{\link[=umxSummaryNLCFA]{umxSummaryNLCFA()}},
 \code{\link[=umx_tidy]{umx_tidy()}}
 }
 \concept{Reporting functions}

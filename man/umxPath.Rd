@@ -258,8 +258,10 @@ Other Core Model Building Functions:
 \code{\link[=umxLISREL]{umxLISREL()}},
 \code{\link[=umxMatrix]{umxMatrix()}},
 \code{\link[=umxModify]{umxModify()}},
+\code{\link[=umxNLCFA]{umxNLCFA()}},
 \code{\link[=umxRAM]{umxRAM()}},
 \code{\link[=umxRAM_DE]{umxRAM_DE()}},
+\code{\link[=umxSLODR]{umxSLODR()}},
 \code{\link[=umxSuperModel]{umxSuperModel()}}
 }
 \concept{Core Model Building Functions}

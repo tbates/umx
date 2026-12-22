@@ -131,6 +131,7 @@ Other Plotting functions:
 \code{\link[=umxPlotIP]{umxPlotIP()}},
 \code{\link[=umxPlotIP_DE]{umxPlotIP_DE()}},
 \code{\link[=umxPlotLGCM]{umxPlotLGCM()}},
+\code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}},
 \code{\link[=umxPlotPredict]{umxPlotPredict()}},
 \code{\link[=umxPlotSexLim]{umxPlotSexLim()}},
 \code{\link[=umxPlotSimplex]{umxPlotSimplex()}}

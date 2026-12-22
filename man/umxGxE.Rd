@@ -107,6 +107,19 @@ Centering and scaling the moderator is recommended for binary outcomes because t
 constraint \code{V == 1} applies at \code{M = 0} and large unscaled \code{M^2} values can
 cause numerical ill-conditioning.
 
+\strong{Phenotype scaling and skewness (Murray et al., 2016):}
+Continuous GxE estimates are sensitive to the measurement scale of the dependent variable.
+When a phenotype is skewed and correlated with the moderator, mean differences across the
+moderator map onto stretched or compressed regions of the scale, which can induce spurious
+GxE moderation (in the direction of \code{sign(skew) * sign(r)}) or mask and reverse true
+moderation. High correlation between raw and rescaled scores (\code{r > 0.97}) does not protect
+against scaling artifacts. When continuous DVs are substantially skewed and correlated with
+the moderator, \code{umxGxE} emits a diagnostic warning rather than transforming the data
+automatically, because genuine GxE itself produces marginal non-normality and blindly
+normalizing a trait can attenuate real moderation. As a sensitivity check, Murray et al.
+(2016) recommend comparing results against item response theory (IRT) scores for polytomous
+item-level scales or a normalizing transformation (e.g., \code{log10}) for binary or short scales.
+
 The following figure shows the GxE model as a path diagram:
 
 \if{html}{\figure{GxE.png}{options: style="width: 50\%;" alt="Figure: GxE.png"}}
@@ -207,6 +220,8 @@ attr(df2, "truth")[c("am", "em")]
 Purcell, S. (2002). Variance components models for gene-environment interaction in twin analysis. \emph{Twin Research}, \strong{6}, 554-571. \doi{10.1375/twin.5.6.554}
 
 van der Sluis, S., Posthuma, D., & Dolan, C. V. (2012). A note on false positives and power in G x E modelling of twin data. \emph{Behavior Genetics}, \strong{42}, 170-186. \doi{10.1007/s10519-011-9480-3}
+
+Murray, A. L., Molenaar, D., Johnson, W., & Krueger, R. F. (2016). Dependence of Gene-by-Environment Interactions (GxE) on Scaling: Comparing the Use of Sum Scores, Transformed Sum Scores and IRT Scores for the Phenotype in Tests of GxE. \emph{Behavior Genetics}, \strong{46}, 552-572. \doi{10.1007/s10519-016-9783-5}
 }
 \seealso{
 \code{\link[=umxGxEbiv]{umxGxEbiv()}}, \code{\link[=umx_make_GxE_data]{umx_make_GxE_data()}}, \code{\link[=umxGxE_window]{umxGxE_window()}}, \code{\link[=umxReduce]{umxReduce()}}, \code{\link[=umxSummary]{umxSummary()}}

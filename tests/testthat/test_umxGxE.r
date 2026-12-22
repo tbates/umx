@@ -187,3 +187,78 @@ test_that("umxGxE binary DV with M1 != M2 frees moderator slopes and interceptDZ
 	expect_true(mBin$top$betaCoTwinDZ$free[1, 1])
 	expect_equal(length(coef(mBin)), 12L)
 })
+
+test_that("umxGxE emits Murray et al. (2016) skew x correlation warning on skewed correlated continuous DVs only", {
+	set.seed(2029)
+	nFam = 120
+	mod1 = rnorm(nFam)
+	mod2 = mod1
+	# Positive skew + positive r -> positive spurious bias direction
+	yPos1 = exp(0.6 * mod1 + rnorm(nFam, sd = 0.7))
+	yPos2 = exp(0.6 * mod2 + rnorm(nFam, sd = 0.7))
+	mzPos = data.frame(T1 = yPos1[1:60], T2 = yPos2[1:60], M1 = mod1[1:60], M2 = mod2[1:60])
+	dzPos = data.frame(T1 = yPos1[61:120], T2 = yPos2[61:120], M1 = mod1[61:120], M2 = mod2[61:120])
+	expect_warning(
+		suppressMessages(umxGxE(selDVs = "T", selDefs = "M", sep = "", mzData = mzPos, dzData = dzPos, autoRun = FALSE)),
+		"spurious positive GxE.*Murray et al., 2016"
+	)
+
+	# Negative skew + positive r -> negative spurious bias direction
+	mzNegSkew = mzPos; dzNegSkew = dzPos
+	mzNegSkew$T1 = -mzPos$T1; mzNegSkew$T2 = -mzPos$T2
+	dzNegSkew$T1 = -dzPos$T1; dzNegSkew$T2 = -dzPos$T2
+	mzNegSkew$M1 = -mzPos$M1; mzNegSkew$M2 = -mzPos$M2
+	dzNegSkew$M1 = -dzPos$M1; dzNegSkew$M2 = -dzPos$M2
+	expect_warning(
+		suppressMessages(umxGxE(selDVs = "T", selDefs = "M", sep = "", mzData = mzNegSkew, dzData = dzNegSkew, autoRun = FALSE)),
+		"spurious negative GxE.*Murray et al., 2016"
+	)
+
+	# Positive skew + negative r -> negative spurious bias direction
+	mzNegR = mzPos; dzNegR = dzPos
+	mzNegR$M1 = -mzPos$M1; mzNegR$M2 = -mzPos$M2
+	dzNegR$M1 = -dzPos$M1; dzNegR$M2 = -dzPos$M2
+	expect_warning(
+		suppressMessages(umxGxE(selDVs = "T", selDefs = "M", sep = "", mzData = mzNegR, dzData = dzNegR, autoRun = FALSE)),
+		"spurious negative GxE.*Murray et al., 2016"
+	)
+
+	# Normal correlated DV -> no Murray warning
+	yNorm1 = 0.6 * mod1 + rnorm(nFam, sd = 0.7)
+	yNorm2 = 0.6 * mod2 + rnorm(nFam, sd = 0.7)
+	mzNorm = data.frame(T1 = yNorm1[1:60], T2 = yNorm2[1:60], M1 = mod1[1:60], M2 = mod2[1:60])
+	dzNorm = data.frame(T1 = yNorm1[61:120], T2 = yNorm2[61:120], M1 = mod1[61:120], M2 = mod2[61:120])
+	wNorm = character(0)
+	withCallingHandlers(
+		suppressMessages(umxGxE(selDVs = "T", selDefs = "M", sep = "", mzData = mzNorm, dzData = dzNorm, autoRun = FALSE)),
+		warning = function(w) { wNorm <<- c(wNorm, conditionMessage(w)); invokeRestart("muffleWarning") }
+	)
+	expect_false(any(grepl("Murray et al", wNorm, fixed = TRUE)))
+
+	# Skewed but uncorrelated DV -> no Murray warning
+	yUnc1 = exp(rnorm(nFam, sd = 0.9))
+	yUnc2 = exp(rnorm(nFam, sd = 0.9))
+	modOrth = as.numeric(residuals(stats::lm(rnorm(nFam) ~ yUnc1 + yUnc2)))
+	mzUnc = data.frame(T1 = yUnc1[1:60], T2 = yUnc2[1:60], M1 = modOrth[1:60], M2 = modOrth[1:60])
+	dzUnc = data.frame(T1 = yUnc1[61:120], T2 = yUnc2[61:120], M1 = modOrth[61:120], M2 = modOrth[61:120])
+	wUnc = character(0)
+	withCallingHandlers(
+		suppressMessages(umxGxE(selDVs = "T", selDefs = "M", sep = "", mzData = mzUnc, dzData = dzUnc, autoRun = FALSE)),
+		warning = function(w) { wUnc <<- c(wUnc, conditionMessage(w)); invokeRestart("muffleWarning") }
+	)
+	expect_false(any(grepl("Murray et al", wUnc, fixed = TRUE)))
+
+	# Binary factor DV -> no Murray warning
+	cutPos = stats::quantile(c(yPos1, yPos2), probs = 0.85)
+	mzBin = mzPos; dzBin = dzPos
+	mzBin$T1 = umxFactor(ifelse(mzBin$T1 > cutPos, "hi", "lo"))
+	mzBin$T2 = umxFactor(ifelse(mzBin$T2 > cutPos, "hi", "lo"))
+	dzBin$T1 = umxFactor(ifelse(dzBin$T1 > cutPos, "hi", "lo"))
+	dzBin$T2 = umxFactor(ifelse(dzBin$T2 > cutPos, "hi", "lo"))
+	wBin = character(0)
+	withCallingHandlers(
+		suppressMessages(umxGxE(selDVs = "T", selDefs = "M", sep = "", mzData = mzBin, dzData = dzBin, autoRun = FALSE)),
+		warning = function(w) { wBin <<- c(wBin, conditionMessage(w)); invokeRestart("muffleWarning") }
+	)
+	expect_false(any(grepl("Murray et al", wBin, fixed = TRUE)))
+})

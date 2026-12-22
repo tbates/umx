@@ -115,9 +115,11 @@ Other Core Model Building Functions:
 \code{\link[=umxLISREL]{umxLISREL()}},
 \code{\link[=umxMatrix]{umxMatrix()}},
 \code{\link[=umxModify]{umxModify()}},
+\code{\link[=umxNLCFA]{umxNLCFA()}},
 \code{\link[=umxPath]{umxPath()}},
 \code{\link[=umxRAM]{umxRAM()}},
 \code{\link[=umxRAM_DE]{umxRAM_DE()}},
+\code{\link[=umxSLODR]{umxSLODR()}},
 \code{\link[=umxSuperModel]{umxSuperModel()}}
 
 Other Model Summary and Comparison:
@@ -267,6 +269,7 @@ Other Plotting functions:
 \code{\link[=umxPlotIP]{umxPlotIP()}},
 \code{\link[=umxPlotIP_DE]{umxPlotIP_DE()}},
 \code{\link[=umxPlotLGCM]{umxPlotLGCM()}},
+\code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}},
 \code{\link[=umxPlotPredict]{umxPlotPredict()}},
 \code{\link[=umxPlotSexLim]{umxPlotSexLim()}},
 \code{\link[=umxPlotSimplex]{umxPlotSimplex()}}
