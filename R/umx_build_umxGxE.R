@@ -41,6 +41,19 @@
 #' constraint \code{V == 1} applies at \code{M = 0} and large unscaled \code{M^2} values can
 #' cause numerical ill-conditioning.
 #'
+#' **Phenotype scaling and skewness (Murray et al., 2016):**
+#' Continuous GxE estimates are sensitive to the measurement scale of the dependent variable.
+#' When a phenotype is skewed and correlated with the moderator, mean differences across the
+#' moderator map onto stretched or compressed regions of the scale, which can induce spurious
+#' GxE moderation (in the direction of `sign(skew) * sign(r)`) or mask and reverse true
+#' moderation. High correlation between raw and rescaled scores (`r > 0.97`) does not protect
+#' against scaling artifacts. When continuous DVs are substantially skewed and correlated with
+#' the moderator, `umxGxE` emits a diagnostic warning rather than transforming the data
+#' automatically, because genuine GxE itself produces marginal non-normality and blindly
+#' normalizing a trait can attenuate real moderation. As a sensitivity check, Murray et al.
+#' (2016) recommend comparing results against item response theory (IRT) scores for polytomous
+#' item-level scales or a normalizing transformation (e.g., `log10`) for binary or short scales.
+#'
 #' The following figure shows the GxE model as a path diagram:
 #'
 #' \if{html}{\figure{GxE.png}{options: style="width: 50\%;" alt="Figure: GxE.png"}}
@@ -97,6 +110,8 @@
 #' Purcell, S. (2002). Variance components models for gene-environment interaction in twin analysis. *Twin Research*, **6**, 554-571. \doi{10.1375/twin.5.6.554}
 #'
 #' van der Sluis, S., Posthuma, D., & Dolan, C. V. (2012). A note on false positives and power in G x E modelling of twin data. *Behavior Genetics*, **42**, 170-186. \doi{10.1007/s10519-011-9480-3}
+#'
+#' Murray, A. L., Molenaar, D., Johnson, W., & Krueger, R. F. (2016). Dependence of Gene-by-Environment Interactions (GxE) on Scaling: Comparing the Use of Sum Scores, Transformed Sum Scores and IRT Scores for the Phenotype in Tests of GxE. *Behavior Genetics*, **46**, 552-572. \doi{10.1007/s10519-016-9783-5}
 #' @examples
 #' \dontrun{
 #' require(umx)
@@ -239,6 +254,13 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 	obsMean   = mean(umx_means(rbind(mzData[, selDVs, drop = FALSE], dzData[, selDVs, drop = FALSE]), ordVar = 0, na.rm = TRUE))
 	rawVar    = mean(umx_var(rbind(mzData[, selDVs, drop = FALSE], dzData[, selDVs, drop = FALSE]), format = "diag", ordVar = 1, use = "pairwise.complete.obs", strict = FALSE), na.rm = TRUE)
 	if(!is.finite(rawVar) || rawVar <= 0) rawVar = 1
+
+	if(!isFactor){
+		xmu_gxe_check_skew(
+			dvVals  = c(mzData[, selDVs[1]], mzData[, selDVs[2]], dzData[, selDVs[1]], dzData[, selDVs[2]]),
+			modVals = c(mzData[, selDefs[1]], mzData[, selDefs[2]], dzData[, selDefs[1]], dzData[, selDefs[2]])
+		)
+	}
 
 	# =====================================
 	# = DO T1 and T2 share the moderator? =
@@ -561,6 +583,40 @@ umxGxE <- function(name = "G_by_E", selDVs, selDefs, dzData, mzData, sep = NULL,
 	model = as(model, "MxModelGxE")
 	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard, digits = digits)
 	return(model)
+}
+
+# Internal helper: warn when continuous DV skewness and phenotype-moderator correlation
+# risk scale-dependent spurious GxE or sign reversal (Murray et al., 2016).
+xmu_gxe_check_skew <- function(dvVals, modVals, skewThresh = 0.75, corThresh = 0.10, minN = 20L) {
+	if (!is.numeric(dvVals) || !is.numeric(modVals)) {
+		return(invisible(NULL))
+	}
+	keep = is.finite(dvVals) & is.finite(modVals)
+	if (sum(keep) < minN) {
+		return(invisible(NULL))
+	}
+	dvSub  = dvVals[keep]
+	modSub = modVals[keep]
+	dvSD   = stats::sd(dvSub)
+	modSD  = stats::sd(modSub)
+	if (!is.finite(dvSD) || dvSD <= 0 || !is.finite(modSD) || modSD <= 0) {
+		return(invisible(NULL))
+	}
+	dvSkew = mean(((dvSub - mean(dvSub)) / dvSD)^3)
+	rPM    = stats::cor(dvSub, modSub)
+	if (is.finite(dvSkew) && is.finite(rPM) && abs(dvSkew) > skewThresh && abs(rPM) > corThresh) {
+		biasDir = if (dvSkew * rPM > 0) "positive" else "negative"
+		warning(
+			"Phenotype is skewed (skew = ", round(dvSkew, 2),
+			") and correlated with the moderator (r = ", round(rPM, 2),
+			"). Phenotypic skewness combined with phenotype-moderator correlation can induce spurious ",
+			biasDir, " GxE moderation or mask/reverse true effects (Murray et al., 2016). ",
+			"Consider a sensitivity check using a normalizing transformation (for binary/short scales) ",
+			"or IRT scores (for polytomous item-level data), noting that normalizing can also attenuate genuine GxE.",
+			call. = FALSE
+		)
+	}
+	invisible(list(skew = dvSkew, r = rPM))
 }
 
 
