@@ -12,10 +12,13 @@ umxSLODR(
   doubleEntrySuffix = c("_cont", "_cens"),
   fixCensorThresholds = c("yes", "auto", "no"),
   censorCuts = NULL,
+  lower = NULL,
+  upper = NULL,
   covs = NULL,
   heteroscedastic = FALSE,
   Q = 25L,
   anchor = 1L,
+  engine = c("auto", "nlcfa", "mixture"),
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL,
   digits = 3,
@@ -37,6 +40,10 @@ umxSLODR(
 
 \item{censorCuts}{Optional named numeric vector of known censoring cuts.}
 
+\item{lower}{Optional numeric vector of direct left (floor) censoring bounds (passed to \code{\link[=umxNLCFA]{umxNLCFA()}}).}
+
+\item{upper}{Optional numeric vector of direct right (ceiling) censoring bounds (passed to \code{\link[=umxNLCFA]{umxNLCFA()}}).}
+
 \item{covs}{Optional character vector of complete numeric covariates.}
 
 \item{heteroscedastic}{Logical; allow log-linear residual heteroscedasticity \code{tau1} in all 4 models (default \code{FALSE}).}
@@ -44,6 +51,8 @@ umxSLODR(
 \item{Q}{Integer number of shared quadrature nodes (default \code{25L}).}
 
 \item{anchor}{Indicator index or name for positive loading sign identification (default \code{1L}).}
+
+\item{engine}{Backend estimation engine passed to \code{\link[=umxNLCFA]{umxNLCFA()}}: \code{"auto"} (default), \code{"nlcfa"}, or \code{"mixture"}.}
 
 \item{tryHard}{Passed to \code{\link[=umxNLCFA]{umxNLCFA()}} (default \code{"no"}).}
 
@@ -67,11 +76,15 @@ pairwise likelihood-ratio test is exact:
 \item \code{nlcfa_shash}: Full \code{SHASH} NLCFA (\verb{freeLam2 = TRUE, freeSkewG = TRUE}).
 }
 
+Nested models are warm-started from their parent submodels, and \code{nlcfa_shash}
+is evaluated from both the \code{linear_shash} and \code{nlcfa_gauss} warm starts
+(retaining the lower \verb{-2LL} converged solution) to guard against local minima.
+
 Comparing \code{nlcfa_gauss} against \code{linear_gauss} reproduces the standard SLODR
 test; comparing \code{linear_shash} against \code{linear_gauss} tests latent \eqn{g}
 skewness; and comparing \code{nlcfa_shash} against \code{linear_shash} tests whether
 nonlinear differentiation persists once latent \eqn{g} skewness (and any
-double-entry floor/ceiling censoring in \code{DEvars}) is modeled.
+floor/ceiling censoring in \code{lower}/\code{upper} or \code{DEvars}) is modeled.
 }
 \examples{
 \dontrun{

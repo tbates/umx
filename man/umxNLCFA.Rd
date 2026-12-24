@@ -2,7 +2,7 @@
 % Please edit documentation in R/umx_build_umxNLCFA.R
 \name{umxNLCFA}
 \alias{umxNLCFA}
-\title{Single-factor Nonlinear Confirmatory Factor Analysis with Double-Entry Tobit Censoring and SHASH Latent Factor}
+\title{Single-factor Nonlinear Confirmatory Factor Analysis with Tobit Censoring and SHASH Latent Factor}
 \usage{
 umxNLCFA(
   name = "NLCFA",
@@ -12,6 +12,8 @@ umxNLCFA(
   doubleEntrySuffix = c("_cont", "_cens"),
   fixCensorThresholds = c("yes", "auto", "no"),
   censorCuts = NULL,
+  lower = NULL,
+  upper = NULL,
   covs = NULL,
   freeLam2 = TRUE,
   heteroscedastic = FALSE,
@@ -19,6 +21,7 @@ umxNLCFA(
   freeSkewG = NULL,
   Q = NULL,
   anchor = 1L,
+  engine = c("auto", "nlcfa", "mixture"),
   autoRun = getOption("umx_auto_run"),
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL,
@@ -40,7 +43,11 @@ umxNLCFA(
 
 \item{censorCuts}{Optional named numeric vector of known censoring cuts on the analysis scale (names may be base, \verb{_cont}, or \verb{_cens}).}
 
-\item{covs}{Optional character vector of complete numeric covariates (e.g., \code{"age"}, \code{"sex"}) entering indicator means via OpenMx definition variables. Missing values in \code{covs} are not allowed.}
+\item{lower}{Optional numeric vector of direct left (floor) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{-Inf} or \code{NA} means uncensored). Requires native \code{mxFitFunctionNLCFA()}.}
+
+\item{upper}{Optional numeric vector of direct right (ceiling) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{+Inf} or \code{NA} means uncensored). Requires native \code{mxFitFunctionNLCFA()}.}
+
+\item{covs}{Optional character vector of complete numeric covariates (e.g., \code{"age"}, \code{"sex"}) entering indicator means linearly. Missing values in \code{covs} are not allowed.}
 
 \item{freeLam2}{Logical; if \code{TRUE} (default), estimate quadratic loadings \code{lam2}. Set \code{FALSE} for the nested linear factor model.}
 
@@ -53,6 +60,8 @@ umxNLCFA(
 \item{Q}{Optional integer number of quadrature nodes. Defaults to \code{21L} for \code{"gaussian"} and \code{25L} for \code{"shash"}.}
 
 \item{anchor}{Integer index (or name in \code{selDVs}) of the indicator whose linear loading is lower-bounded positive for sign identification (default \code{1L}).}
+
+\item{engine}{Backend estimation engine: \code{"auto"} (default; uses native C++ \code{mxFitFunctionNLCFA()} when installed and eligible, else falls back to \code{"mixture"}), \code{"nlcfa"} (require native C++ fit function), or \code{"mixture"} (force stock \code{mxExpectationMixture()}).}
 
 \item{autoRun}{Logical; run the model immediately (default \code{getOption("umx_auto_run")}).}
 
@@ -69,14 +78,19 @@ An \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}} of subclass \code{MxModelNLCF
 \code{umxNLCFA} fits a single-factor nonlinear confirmatory factor analysis (NLCFA)
 model for subject-level tests of ability differentiation (Spearman's Law of
 Diminishing Returns, SLODR; Tucker-Drob, 2009) and general nonlinear factor
-models directly in stock OpenMx via \code{\link[OpenMx:mxExpectationMixture]{OpenMx::mxExpectationMixture()}}.
+models. When the installed OpenMx build provides native C++
+\code{mxFitFunctionNLCFA()} with closed-form analytic gradients, \code{engine = "auto"}
+selects it automatically; otherwise it falls back seamlessly to stock OpenMx
+\code{\link[OpenMx:mxExpectationMixture]{OpenMx::mxExpectationMixture()}}.
 
 Unlike standard Gaussian-factor NLCFA, \code{umxNLCFA} jointly handles three
 measurement confounds that otherwise generate spurious differentiation:
 \enumerate{
-\item \strong{Floor and ceiling censoring} via double-entry Tobit pairs prepared with
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}} (\code{DEvars}), freely mixed with uncensored
-continuous indicators in the same battery.
+\item \strong{Floor and ceiling censoring} via either direct \code{lower}/\code{upper} bounds
+(including simultaneous two-sided censoring on \code{engine = "nlcfa"}) or
+double-entry Tobit pairs prepared with \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+(\code{DEvars}), freely mixed with uncensored continuous indicators in the same
+battery.
 \item \strong{Non-Gaussian / skewed latent factor distributions} via an analytically
 standardized 1-parameter Jones-Pewsey sinh-arcsinh (\code{SHASH}) latent
 density (\code{latentDensity = "shash"}), which nests exact \eqn{N(0, 1)}
@@ -109,12 +123,21 @@ quadrature runs on a fixed symmetric grid over \verb{[-5.5, 5.5]} (default
 evaluates Gaussian \eqn{g} on the exact same quadrature grid, enabling exact
 nested likelihood-ratio tests via \code{\link[=umxCompare]{umxCompare()}} with zero grid mismatch.
 
-For censored indicators (\code{DEvars}), prepare the data first with
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}} using \code{sep = ""} and \code{nSib = 1}. Uncensored
-indicators remain single continuous columns while each variable in \code{DEvars}
-expands to its adjacent \verb{_cont}/\verb{_cens} pair sharing identical conditional
-means and variances at every quadrature node. Threshold handling mirrors
-\code{\link[=umxRAM_DE]{umxRAM_DE()}} via \code{fixCensorThresholds} and \code{censorCuts}.
+Censoring may be specified in two ways:
+\itemize{
+\item \strong{Direct bounds} (\code{lower} and/or \code{upper}, supported on \code{engine = "nlcfa"}):
+pass raw numeric columns in \code{selDVs} and specify per-indicator floor
+(\code{lower}, observations \verb{<= lower} left-censored) and/or ceiling (\code{upper},
+observations \verb{>= upper} right-censored), including simultaneous two-sided
+censoring on the same indicator.
+\item \strong{Double-entry pairs} (\code{DEvars}, supported on both engines): prepare the
+data with \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}} using \code{sep = ""} and \code{nSib = 1}.
+When \code{engine = "nlcfa"} is active with fixed cuts, double-entry pairs are
+translated automatically into single numeric columns with exact Tobit
+bounds for bit-identical log-likelihoods; free censoring thresholds
+(\code{fixCensorThresholds = "no"}) fall back automatically to
+\code{engine = "mixture"}.
+}
 }
 \examples{
 set.seed(42)

@@ -8,7 +8,9 @@ xmu_nlcfa_diagnostics(
   data,
   selDVs,
   DEvars = character(0),
-  doubleEntrySuffix = c("_cont", "_cens")
+  doubleEntrySuffix = c("_cont", "_cens"),
+  lower = NULL,
+  upper = NULL
 )
 }
 \arguments{
@@ -19,6 +21,10 @@ xmu_nlcfa_diagnostics(
 \item{DEvars}{Character vector of double-entry base names (possibly empty).}
 
 \item{doubleEntrySuffix}{Length-2 character vector \code{c("_cont", "_cens")}.}
+
+\item{lower}{Optional numeric vector of direct left-censoring bounds (aligned to \code{selDVs}).}
+
+\item{upper}{Optional numeric vector of direct right-censoring bounds (aligned to \code{selDVs}).}
 }
 \value{
 A \code{data.frame} with per-indicator \code{N}, \code{Mean}, \code{SD}, \code{Skew}, \code{Kurt}, \code{PctMin}, \code{PctMax}, and \code{PctCens}.
@@ -100,8 +106,11 @@ Other xmu internal not for end user:
 \code{\link[=xmu_mxData_summary]{xmu_mxData_summary()}},
 \code{\link[=xmu_mxRefModels]{xmu_mxRefModels()}},
 \code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
+\code{\link[=xmu_nlcfa_copy_starts]{xmu_nlcfa_copy_starts()}},
 \code{\link[=xmu_nlcfa_gh_quadrature]{xmu_nlcfa_gh_quadrature()}},
 \code{\link[=xmu_nlcfa_latent_moments]{xmu_nlcfa_latent_moments()}},
+\code{\link[=xmu_nlcfa_pick_better]{xmu_nlcfa_pick_better()}},
+\code{\link[=xmu_nlcfa_resolve_bounds]{xmu_nlcfa_resolve_bounds()}},
 \code{\link[=xmu_nlcfa_shash_grid]{xmu_nlcfa_shash_grid()}},
 \code{\link[=xmu_nlcfa_start_values]{xmu_nlcfa_start_values()}},
 \code{\link[=xmu_paste_intervals]{xmu_paste_intervals()}},
