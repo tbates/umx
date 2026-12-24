@@ -14,8 +14,14 @@
 #   limitations under the License.
 
 # ==============================================================================
-# = Nonlinear Confirmatory Factor Analysis (SLODR, SHASH latent g, DE Tobit)   =
+# = Nonlinear Confirmatory Factor Analysis (SLODR, SHASH latent g, Tobit)      =
 # ==============================================================================
+
+# Feature-detect native C++ mxFitFunctionNLCFA in the installed OpenMx namespace
+# without triggering R CMD check notes on stock CRAN OpenMx builds.
+xmu_nlcfa_get_native_fitfun <- function() {
+	get0("mxFitFunctionNLCFA", envir = asNamespace("OpenMx"), inherits = FALSE, ifnotfound = NULL)
+}
 
 # Exact E[sqrt(1 + Z^2)] for Z ~ N(0, 1), used to analytically standardize the
 # 1-parameter Jones-Pewsey sinh-arcsinh (SHASH) latent factor density.
@@ -64,18 +70,78 @@ xmu_nlcfa_shash_grid <- function(Q = 25L, lim = 5.5) {
 	list(nodes = nodes, weights = weights, m0 = xmu_nlcfa_shash_m0())
 }
 
+#' Normalize user-supplied lower or upper censoring bounds aligned to selDVs
+#'
+#' @param boundVec NULL, scalar numeric, length-J numeric, or named numeric subset of `selDVs`.
+#' @param selDVs Character vector of base indicator names.
+#' @param defaultVal Default sentinel (`-Inf` for lower, `+Inf` for upper).
+#' @param argName Argument name for error messages (`"lower"` or `"upper"`).
+#' @return Named numeric vector of length `length(selDVs)`.
+#' @family xmu internal not for end user
+xmu_nlcfa_resolve_bounds <- function(boundVec, selDVs, defaultVal, argName) {
+	nVar = length(selDVs)
+	out = rep(defaultVal, nVar)
+	names(out) = selDVs
+	if (is.null(boundVec) || length(boundVec) == 0L) {
+		return(out)
+	}
+	if (!is.numeric(boundVec)) {
+		stop("Polite note: '", argName, "' must be NULL or a numeric vector.", call. = FALSE)
+	}
+	bNames = names(boundVec)
+	if (!is.null(bNames)) {
+		if (any(!nzchar(bNames))) {
+			stop("Polite note: named '", argName, "' bounds must have non-empty names matching selDVs.", call. = FALSE)
+		}
+		bad = setdiff(bNames, selDVs)
+		if (length(bad) > 0L) {
+			stop("Polite note: unknown indicator name(s) in '", argName, "': ", paste(bad, collapse = ", "), ".", call. = FALSE)
+		}
+		for (nm in bNames) {
+			val = as.numeric(boundVec[[nm]])
+			if (!is.na(val)) {
+				out[nm] = val
+			}
+		}
+		return(out)
+	}
+	if (length(boundVec) == 1L) {
+		val = as.numeric(boundVec[1L])
+		if (!is.na(val)) {
+			out[] = val
+		}
+		return(out)
+	}
+	if (length(boundVec) != nVar) {
+		stop("Polite note: unnamed '", argName, "' must have length 1 or length(selDVs) = ", nVar,
+			" (got ", length(boundVec), ").", call. = FALSE)
+	}
+	for (j in seq_len(nVar)) {
+		val = as.numeric(boundVec[j])
+		if (!is.na(val)) {
+			out[j] = val
+		}
+	}
+	out
+}
+
 #' Compute per-indicator distributional and censoring diagnostics for NLCFA
 #'
 #' @param data Raw data frame.
 #' @param selDVs Character vector of base indicator names.
 #' @param DEvars Character vector of double-entry base names (possibly empty).
 #' @param doubleEntrySuffix Length-2 character vector `c("_cont", "_cens")`.
+#' @param lower Optional numeric vector of direct left-censoring bounds (aligned to `selDVs`).
+#' @param upper Optional numeric vector of direct right-censoring bounds (aligned to `selDVs`).
 #' @return A `data.frame` with per-indicator `N`, `Mean`, `SD`, `Skew`, `Kurt`, `PctMin`, `PctMax`, and `PctCens`.
 #' @family xmu internal not for end user
-xmu_nlcfa_diagnostics <- function(data, selDVs, DEvars = character(0), doubleEntrySuffix = c("_cont", "_cens")) {
+xmu_nlcfa_diagnostics <- function(data, selDVs, DEvars = character(0),
+	doubleEntrySuffix = c("_cont", "_cens"), lower = NULL, upper = NULL) {
 	nVar = length(selDVs)
 	sCont = doubleEntrySuffix[1L]
 	sCens = doubleEntrySuffix[2L]
+	hasLow = is.numeric(lower) && (length(lower) == nVar)
+	hasUp  = is.numeric(upper) && (length(upper) == nVar)
 	out = data.frame(
 		Indicator = selDVs,
 		N         = integer(nVar),
@@ -103,10 +169,21 @@ xmu_nlcfa_diagnostics <- function(data, selDVs, DEvars = character(0), doubleEnt
 			out$PctCens[j] = if (nTot > 0L) 100 * nCens / nTot else NA_real_
 			xStat = obsCont
 		} else {
-			xStat = data[[v]]
-			xStat = xStat[!is.na(xStat)]
-			out$N[j] = as.integer(length(xStat))
-			out$PctCens[j] = 0
+			xAll = as.numeric(data[[v]])
+			xNonNa = xAll[!is.na(xAll)]
+			nTot = length(xNonNa)
+			out$N[j] = as.integer(nTot)
+			lowJ = if (hasLow) lower[j] else -Inf
+			upJ  = if (hasUp) upper[j] else Inf
+			if (is.finite(lowJ) || is.finite(upJ)) {
+				isCens = (is.finite(lowJ) & (xNonNa <= lowJ)) | (is.finite(upJ) & (xNonNa >= upJ))
+				nCens = sum(isCens)
+				out$PctCens[j] = if (nTot > 0L) 100 * nCens / nTot else NA_real_
+				xStat = xNonNa[!isCens]
+			} else {
+				out$PctCens[j] = 0
+				xStat = xNonNa
+			}
 		}
 		if (length(xStat) >= 3L) {
 			mx = mean(xStat)
@@ -229,15 +306,109 @@ xmu_nlcfa_start_values <- function(data, selDVs, DEvars = character(0), doubleEn
 	)
 }
 
+#' Copy converged starting values between nested MxModelNLCFA models
+#'
+#' @param target Unrun `MxModelNLCFA` receiving starting values.
+#' @param source Fitted `MxModelNLCFA` supplying starting values.
+#' @param copyLam2 Logical; copy `lam2` matrix values.
+#' @param copyEpsG Logical; copy `epsG` matrix value.
+#' @return Updated `target` model.
+#' @family xmu internal not for end user
+xmu_nlcfa_copy_starts <- function(target, source, copyLam2 = FALSE, copyEpsG = FALSE) {
+	if (is.null(source$output) || !is.finite(as.numeric(source$output$Minus2LogLikelihood))) {
+		return(target)
+	}
+	copyMat = function(tgt, src, matName) {
+		if (is.null(tgt[[matName]]) || is.null(src[[matName]])) {
+			return(tgt)
+		}
+		vals = src[[matName]]$values
+		if (length(vals) != length(tgt[[matName]]$values) || any(!is.finite(vals))) {
+			return(tgt)
+		}
+		lb = tgt[[matName]]$lbound
+		ub = tgt[[matName]]$ubound
+		for (idx in seq_along(vals)) {
+			v = vals[idx]
+			if (!is.null(lb) && is.finite(lb[idx])) {
+				margin = max(1e-4, 1e-4 * abs(lb[idx]))
+				if (v <= lb[idx]) v = lb[idx] + margin
+			}
+			if (!is.null(ub) && is.finite(ub[idx])) {
+				margin = max(1e-4, 1e-4 * abs(ub[idx]))
+				if (v >= ub[idx]) v = ub[idx] - margin
+			}
+			vals[idx] = v
+		}
+		tgt[[matName]]$values[] = vals
+		tgt
+	}
+	for (mn in c("nu", "lam1", "logPsi", "tau1", "betaCov")) {
+		target = copyMat(target, source, mn)
+	}
+	if (isTRUE(copyLam2)) {
+		target = copyMat(target, source, "lam2")
+	}
+	if (isTRUE(copyEpsG)) {
+		target = copyMat(target, source, "epsG")
+	}
+	target
+}
+
+#' Select the better converged solution between two candidate NLCFA fits
+#'
+#' @param mA First fitted `MxModelNLCFA`.
+#' @param mB Second fitted `MxModelNLCFA`.
+#' @return The preferred fitted `MxModelNLCFA`.
+#' @family xmu internal not for end user
+xmu_nlcfa_pick_better <- function(mA, mB) {
+	llA = as.numeric(mA$output$Minus2LogLikelihood)
+	llB = as.numeric(mB$output$Minus2LogLikelihood)
+	stA = if (!is.null(mA$output$status$code)) as.integer(mA$output$status$code) else 99L
+	stB = if (!is.null(mB$output$status$code)) as.integer(mB$output$status$code) else 99L
+	okA = is.finite(llA)
+	okB = is.finite(llB)
+	if (okA && !okB) return(mA)
+	if (okB && !okA) return(mB)
+	if (!okA && !okB) return(mA)
+	goodA = (stA %in% c(0L, 1L))
+	goodB = (stB %in% c(0L, 1L))
+	if (goodA && !goodB) return(mA)
+	if (goodB && !goodA) return(mB)
+	if (llB < llA) return(mB)
+	mA
+}
+
 #' Extract implied moments of the latent factor distribution from an MxModelNLCFA
 #'
 #' @param model A fitted `MxModelNLCFA` object.
 #' @return A list with `mean`, `sd`, `skew`, `kurt`, `epsG`, `epsG_SE`, `nodes`, and normalized `weights`.
 #' @family xmu internal not for end user
 xmu_nlcfa_latent_moments <- function(model) {
-	w = as.numeric(OpenMx::mxEval(W, model))
+	if (!is.null(model$W)) {
+		w = as.numeric(OpenMx::mxEval(W, model))
+		x = as.numeric(model$gGrid$values)
+	} else if (inherits(model$fitfunction, "MxFitFunctionNLCFA")) {
+		x = as.numeric(model$fitfunction@nodes)
+		if (identical(model$fitfunction@latentDensity, "shash") && !is.null(model$epsG)) {
+			eps = as.numeric(model$epsG$values[1L, 1L])
+			m0 = as.numeric(model$fitfunction@shashM0)
+			if (!is.finite(m0)) {
+				m0 = xmu_nlcfa_shash_m0()
+			}
+			shEps = sinh(eps)
+			muY = m0 * shEps
+			sdY = sqrt(1 + (3 - m0^2) * shEps^2)
+			y = muY + sdY * x
+			u = asinh(y) - eps
+			w = (cosh(u) / sqrt(1 + y^2)) * exp(-0.5 * sinh(u)^2) + 1e-300
+		} else {
+			w = as.numeric(model$fitfunction@weights)
+		}
+	} else {
+		stop("Polite note: unable to extract quadrature weights from model '", model$name, "'.", call. = FALSE)
+	}
 	w = w / sum(w)
-	x = as.numeric(model$gGrid$values)
 	mu = sum(w * x)
 	v = sum(w * (x - mu)^2)
 	sdx = sqrt(max(v, 1e-12))
@@ -255,19 +426,24 @@ xmu_nlcfa_latent_moments <- function(model) {
 	list(mean = mu, sd = sdx, skew = sk, kurt = kt, epsG = epsVal, epsG_SE = epsSe, nodes = x, weights = w)
 }
 
-#' Single-factor Nonlinear Confirmatory Factor Analysis with Double-Entry Tobit Censoring and SHASH Latent Factor
+#' Single-factor Nonlinear Confirmatory Factor Analysis with Tobit Censoring and SHASH Latent Factor
 #'
 #' @description
 #' `umxNLCFA` fits a single-factor nonlinear confirmatory factor analysis (NLCFA)
 #' model for subject-level tests of ability differentiation (Spearman's Law of
 #' Diminishing Returns, SLODR; Tucker-Drob, 2009) and general nonlinear factor
-#' models directly in stock OpenMx via [OpenMx::mxExpectationMixture()].
+#' models. When the installed OpenMx build provides native C++
+#' `mxFitFunctionNLCFA()` with closed-form analytic gradients, `engine = "auto"`
+#' selects it automatically; otherwise it falls back seamlessly to stock OpenMx
+#' [OpenMx::mxExpectationMixture()].
 #'
 #' Unlike standard Gaussian-factor NLCFA, `umxNLCFA` jointly handles three
 #' measurement confounds that otherwise generate spurious differentiation:
-#' 1. **Floor and ceiling censoring** via double-entry Tobit pairs prepared with
-#'    [umx_make_double_entry_data()] (`DEvars`), freely mixed with uncensored
-#'    continuous indicators in the same battery.
+#' 1. **Floor and ceiling censoring** via either direct `lower`/`upper` bounds
+#'    (including simultaneous two-sided censoring on `engine = "nlcfa"`) or
+#'    double-entry Tobit pairs prepared with [umx_make_double_entry_data()]
+#'    (`DEvars`), freely mixed with uncensored continuous indicators in the same
+#'    battery.
 #' 2. **Non-Gaussian / skewed latent factor distributions** via an analytically
 #'    standardized 1-parameter Jones-Pewsey sinh-arcsinh (`SHASH`) latent
 #'    density (`latentDensity = "shash"`), which nests exact \eqn{N(0, 1)}
@@ -299,12 +475,19 @@ xmu_nlcfa_latent_moments <- function(model) {
 #' evaluates Gaussian \eqn{g} on the exact same quadrature grid, enabling exact
 #' nested likelihood-ratio tests via [umxCompare()] with zero grid mismatch.
 #'
-#' For censored indicators (`DEvars`), prepare the data first with
-#' [umx_make_double_entry_data()] using `sep = ""` and `nSib = 1`. Uncensored
-#' indicators remain single continuous columns while each variable in `DEvars`
-#' expands to its adjacent `_cont`/`_cens` pair sharing identical conditional
-#' means and variances at every quadrature node. Threshold handling mirrors
-#' [umxRAM_DE()] via `fixCensorThresholds` and `censorCuts`.
+#' Censoring may be specified in two ways:
+#' * **Direct bounds** (`lower` and/or `upper`, supported on `engine = "nlcfa"`):
+#'   pass raw numeric columns in `selDVs` and specify per-indicator floor
+#'   (`lower`, observations `<= lower` left-censored) and/or ceiling (`upper`,
+#'   observations `>= upper` right-censored), including simultaneous two-sided
+#'   censoring on the same indicator.
+#' * **Double-entry pairs** (`DEvars`, supported on both engines): prepare the
+#'   data with [umx_make_double_entry_data()] using `sep = ""` and `nSib = 1`.
+#'   When `engine = "nlcfa"` is active with fixed cuts, double-entry pairs are
+#'   translated automatically into single numeric columns with exact Tobit
+#'   bounds for bit-identical log-likelihoods; free censoring thresholds
+#'   (`fixCensorThresholds = "no"`) fall back automatically to
+#'   `engine = "mixture"`.
 #'
 #' @param name Model name (default `"NLCFA"`).
 #' @param selDVs Character vector of base indicator names (at least 3). Do not include `_cont` or `_cens` suffixes.
@@ -313,13 +496,16 @@ xmu_nlcfa_latent_moments <- function(model) {
 #' @param doubleEntrySuffix Length-2 suffix vector for continuous and censored columns (default `c("_cont", "_cens")`).
 #' @param fixCensorThresholds One of `c("yes", "auto", "no")`. `"yes"` fixes every DE threshold from `censorCuts` or the `umxDoubleEntry` attribute; `"auto"` fixes finite known cuts and frees unknown cuts; `"no"` frees all DE thresholds.
 #' @param censorCuts Optional named numeric vector of known censoring cuts on the analysis scale (names may be base, `_cont`, or `_cens`).
-#' @param covs Optional character vector of complete numeric covariates (e.g., `"age"`, `"sex"`) entering indicator means via OpenMx definition variables. Missing values in `covs` are not allowed.
+#' @param lower Optional numeric vector of direct left (floor) censoring bounds (scalar, length `length(selDVs)`, or named by `selDVs`; `-Inf` or `NA` means uncensored). Requires native `mxFitFunctionNLCFA()`.
+#' @param upper Optional numeric vector of direct right (ceiling) censoring bounds (scalar, length `length(selDVs)`, or named by `selDVs`; `+Inf` or `NA` means uncensored). Requires native `mxFitFunctionNLCFA()`.
+#' @param covs Optional character vector of complete numeric covariates (e.g., `"age"`, `"sex"`) entering indicator means linearly. Missing values in `covs` are not allowed.
 #' @param freeLam2 Logical; if `TRUE` (default), estimate quadratic loadings `lam2`. Set `FALSE` for the nested linear factor model.
 #' @param heteroscedastic Logical; if `TRUE`, free log-linear residual heteroscedasticity `tau1` (default `FALSE`).
 #' @param latentDensity Latent factor density: `"gaussian"` (default; exact Gauss-Hermite quadrature) or `"shash"` (standardized 1-parameter sinh-arcsinh density).
 #' @param freeSkewG Optional logical controlling whether the `SHASH` skewness parameter `g_eps` is free. Defaults to `TRUE` when `latentDensity = "shash"` and `FALSE` when `latentDensity = "gaussian"`. Set `latentDensity = "shash", freeSkewG = FALSE` for an exact same-grid Gaussian reference model.
 #' @param Q Optional integer number of quadrature nodes. Defaults to `21L` for `"gaussian"` and `25L` for `"shash"`.
 #' @param anchor Integer index (or name in `selDVs`) of the indicator whose linear loading is lower-bounded positive for sign identification (default `1L`).
+#' @param engine Backend estimation engine: `"auto"` (default; uses native C++ `mxFitFunctionNLCFA()` when installed and eligible, else falls back to `"mixture"`), `"nlcfa"` (require native C++ fit function), or `"mixture"` (force stock `mxExpectationMixture()`).
 #' @param autoRun Logical; run the model immediately (default `getOption("umx_auto_run")`).
 #' @param tryHard Passed to [xmu_safe_run_summary()]: `"no"` (default), `"yes"`, `"ordinal"`, `"search"`, or `"auto"`.
 #' @param optimizer Optional OpenMx optimizer name (restored on exit).
@@ -361,6 +547,7 @@ xmu_nlcfa_latent_moments <- function(model) {
 umxNLCFA <- function(name = "NLCFA", selDVs, data,
 	DEvars = NULL, doubleEntrySuffix = c("_cont", "_cens"),
 	fixCensorThresholds = c("yes", "auto", "no"), censorCuts = NULL,
+	lower = NULL, upper = NULL,
 	covs = NULL,
 	freeLam2 = TRUE,
 	heteroscedastic = FALSE,
@@ -368,6 +555,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 	freeSkewG = NULL,
 	Q = NULL,
 	anchor = 1L,
+	engine = c("auto", "nlcfa", "mixture"),
 	autoRun = getOption("umx_auto_run"),
 	tryHard = c("no", "yes", "ordinal", "search", "auto"),
 	optimizer = NULL,
@@ -375,6 +563,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 
 	latentDensity       = match.arg(latentDensity)
 	fixCensorThresholds = match.arg(fixCensorThresholds)
+	engine              = match.arg(engine)
 	tryHard             = match.arg(tryHard)
 	doubleEntrySuffix   = as.character(doubleEntrySuffix)
 	if (length(doubleEntrySuffix) != 2L) {
@@ -425,6 +614,17 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 		stop("Polite note: anchor must be a single indicator index or name in selDVs.", call. = FALSE)
 	}
 
+	# Resolve direct lower/upper bounds
+	lowerVec = xmu_nlcfa_resolve_bounds(lower, selDVs, -Inf, "lower")
+	upperVec = xmu_nlcfa_resolve_bounds(upper, selDVs, Inf, "upper")
+	for (j in seq_len(nVar)) {
+		if (is.finite(lowerVec[j]) && is.finite(upperVec[j]) && lowerVec[j] >= upperVec[j]) {
+			stop("Polite note: for indicator '", selDVs[j], "', lower (", lowerVec[j],
+				") must be strictly less than upper (", upperVec[j], ").", call. = FALSE)
+		}
+	}
+	hasDirectBounds = any(is.finite(lowerVec)) || any(is.finite(upperVec))
+
 	# Resolve DEvars (auto-detect from umxDoubleEntry attribute when DEvars is NULL)
 	if (is.null(DEvars)) {
 		detectedDE = character(0)
@@ -461,11 +661,20 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 		}
 	}
 
-	# Validate columns in data and assemble manifest order + duplication matrix
+	# Disallow conflicting DEvars and direct lower/upper on the same indicator
+	for (j in seq_len(nVar)) {
+		v = selDVs[j]
+		if ((v %in% DEvars) && (is.finite(lowerVec[j]) || is.finite(upperVec[j]))) {
+			stop("Polite note: indicator '", v, "' cannot be specified in both DEvars and lower/upper. Use one censoring representation per indicator.", call. = FALSE)
+		}
+	}
+
+	# Validate columns in data and assemble manifest order
 	dataCols = colnames(data)
 	allManifests = character(0)
 	censCols = character(0)
 	censBaseForCol = character(0)
+	hasMultiLevelCens = FALSE
 	for (j in seq_len(nVar)) {
 		v = selDVs[j]
 		if (v %in% DEvars) {
@@ -482,6 +691,9 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 			}
 			if (!is.ordered(data[[censCol]])) {
 				data[[censCol]] = ordered(data[[censCol]])
+			}
+			if (nlevels(data[[censCol]]) >= 3L) {
+				hasMultiLevelCens = TRUE
 			}
 			if (sum(!is.na(data[[censCol]])) == 0L) {
 				warning("Polite note: DEvars indicator '", v, "' has 0 censored observations in '", censCol,
@@ -503,7 +715,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 	nMan = length(allManifests)
 	nCens = length(censCols)
 
-	# Validate covariates (definition variables cannot contain NA)
+	# Validate covariates (definition variables / native covs cannot contain NA)
 	if (!is.null(covs)) {
 		if (!is.character(covs) || anyNA(covs) || any(!nzchar(covs))) {
 			stop("Polite note: covs must be NULL or a character vector of column names in data.", call. = FALSE)
@@ -527,6 +739,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 	thrVals = numeric(0)
 	thrFree = logical(0)
 	thrLabels = character(0)
+	censorMeta = NULL
 	if (nCens > 0L) {
 		censorMeta = xmu_ram_de_parse_censor_meta(
 			data = data,
@@ -549,6 +762,111 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 				thrVals[k] = if (is.finite(mStart)) mStart else 0
 				thrFree[k] = TRUE
 			}
+		}
+	}
+	hasFreeThr = any(thrFree)
+
+	# Feature-detect native C++ mxFitFunctionNLCFA and resolve backend engine
+	nativeFitFun = xmu_nlcfa_get_native_fitfun()
+	hasNative = !is.null(nativeFitFun)
+
+	if (hasMultiLevelCens) {
+		stop("Polite note: two-sided censoring (>= 3 levels in a _cens column) is not supported via double-entry _cens columns. Pass raw numeric columns in selDVs together with lower = ... and upper = ... using engine = \"nlcfa\".", call. = FALSE)
+	}
+
+	# Attempt DE-to-native single-column translation when native engine is a candidate
+	canTranslateDE = TRUE
+	deTranslateReason = ""
+	nativeLower = lowerVec
+	nativeUpper = upperVec
+	nativeColsList = NULL
+	if (hasNative && !hasFreeThr && !identical(engine, "mixture")) {
+		nativeColsList = vector("list", nVar)
+		names(nativeColsList) = selDVs
+		for (j in seq_len(nVar)) {
+			v = selDVs[j]
+			if (v %in% DEvars) {
+				k = match(v, censBaseForCol)
+				contCol = paste0(v, sCont)
+				censCol = paste0(v, sCens)
+				xCont = as.numeric(data[[contCol]])
+				fCens = data[[censCol]]
+				lv = levels(fCens)
+				cutVal = thrVals[k]
+				if (identical(lv[1L], "censored")) {
+					isLeft = TRUE
+				} else if (length(lv) >= 2L && identical(lv[2L], "censored")) {
+					isLeft = FALSE
+				} else if (!is.null(censorMeta$sideByCens) && (censCol %in% names(censorMeta$sideByCens))) {
+					isLeft = identical(censorMeta$sideByCens[[censCol]], "left")
+				} else {
+					isLeft = TRUE
+				}
+				censCode = if (isLeft) 1L else 2L
+				fInt = as.integer(fCens)
+				censMask = !is.na(fInt) & (fInt == censCode)
+				oppMask = !is.na(fInt) & (fInt != censCode) & is.na(xCont)
+				if (any(oppMask)) {
+					canTranslateDE = FALSE
+					deTranslateReason = paste0("indicator '", v, "' has opposite-tail ordinal observations without continuous values")
+					break
+				}
+				if (isLeft && any(is.finite(xCont) & (xCont <= cutVal))) {
+					canTranslateDE = FALSE
+					deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values <= left cut ", cutVal)
+					break
+				}
+				if (!isLeft && any(is.finite(xCont) & (xCont >= cutVal))) {
+					canTranslateDE = FALSE
+					deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values >= right cut ", cutVal)
+					break
+				}
+				yMerged = xCont
+				yMerged[censMask] = cutVal
+				nativeColsList[[j]] = yMerged
+				if (isLeft) {
+					nativeLower[j] = cutVal
+				} else {
+					nativeUpper[j] = cutVal
+				}
+			} else {
+				nativeColsList[[j]] = as.numeric(data[[v]])
+			}
+		}
+	}
+
+	if (identical(engine, "nlcfa")) {
+		if (!hasNative) {
+			stop("Polite note: engine = \"nlcfa\" requires an OpenMx build with mxFitFunctionNLCFA(). Use engine = \"mixture\" (or engine = \"auto\") on CRAN OpenMx.", call. = FALSE)
+		}
+		if (hasFreeThr) {
+			stop("Polite note: engine = \"nlcfa\" requires fixed known censoring bounds (fixCensorThresholds = \"yes\" or finite censorCuts). Use engine = \"mixture\" to freely estimate censoring thresholds.", call. = FALSE)
+		}
+		if (!canTranslateDE) {
+			stop("Polite note: cannot translate DEvars to native mxFitFunctionNLCFA() (", deTranslateReason, "). Use engine = \"mixture\" or pass raw numeric columns with lower/upper.", call. = FALSE)
+		}
+		useEngine = "nlcfa"
+	} else if (identical(engine, "mixture")) {
+		if (hasDirectBounds) {
+			stop("Polite note: direct lower/upper censoring bounds require engine = \"nlcfa\" (OpenMx with mxFitFunctionNLCFA()). For engine = \"mixture\", prepare one-sided censored columns with umx_make_double_entry_data() and pass DEvars.", call. = FALSE)
+		}
+		useEngine = "mixture"
+	} else {
+		if (hasDirectBounds) {
+			if (!hasNative) {
+				stop("Polite note: direct lower/upper censoring bounds require an OpenMx build with mxFitFunctionNLCFA(). On CRAN OpenMx, use umx_make_double_entry_data() and DEvars for one-sided censoring.", call. = FALSE)
+			}
+			if (hasFreeThr) {
+				stop("Polite note: cannot mix free DE censoring thresholds with direct lower/upper bounds.", call. = FALSE)
+			}
+			if (!canTranslateDE) {
+				stop("Polite note: cannot translate DEvars alongside direct lower/upper bounds (", deTranslateReason, ").", call. = FALSE)
+			}
+			useEngine = "nlcfa"
+		} else if (hasNative && !hasFreeThr && canTranslateDE) {
+			useEngine = "nlcfa"
+		} else {
+			useEngine = "mixture"
 		}
 	}
 
@@ -577,7 +895,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 		m0Val = NA_real_
 	}
 
-	# Scale-adaptive starting values
+	# Scale-adaptive starting values (computed on raw/DE input for identical starts across engines)
 	starts = xmu_nlcfa_start_values(
 		data = data,
 		selDVs = selDVs,
@@ -587,9 +905,19 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 		anchor = anchorIdx
 	)
 
-	# Subset data strictly to manifest columns + definition-variable covariates
-	keepCols = c(allManifests, covs)
-	modelData = data[, keepCols, drop = FALSE]
+	# Prepare engine-specific model dataset
+	if (identical(useEngine, "nlcfa")) {
+		nativeList = nativeColsList
+		if (nCov > 0L) {
+			for (cv in covs) {
+				nativeList[[cv]] = as.numeric(data[[cv]])
+			}
+		}
+		modelData = as.data.frame(nativeList, stringsAsFactors = FALSE)
+	} else {
+		keepCols = c(allManifests, covs)
+		modelData = data[, keepCols, drop = FALSE]
+	}
 
 	# Optimizer override with clean on.exit restoration
 	oldOptimizer = NULL
@@ -599,7 +927,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 		on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	}
 
-	# Build parent MxModel with shared parameter matrices
+	# Build parent MxModel with shared parameter matrices (identical across engines)
 	nuMat = OpenMx::mxMatrix(
 		"Full", nrow = 1L, ncol = nVar, free = TRUE,
 		values = starts$nu, labels = paste0("nu_", selDVs),
@@ -654,118 +982,150 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 		model = OpenMx::mxModel(model, betaCovMat)
 	}
 
-	if (nCens > 0L) {
-		dupMatVals = matrix(0, nrow = nVar, ncol = nMan)
-		colCursor = 1L
-		for (j in seq_len(nVar)) {
-			if (selDVs[j] %in% DEvars) {
-				dupMatVals[j, colCursor] = 1
-				dupMatVals[j, colCursor + 1L] = 1
-				colCursor = colCursor + 2L
-			} else {
-				dupMatVals[j, colCursor] = 1
-				colCursor = colCursor + 1L
-			}
-		}
-		dupMat = OpenMx::mxMatrix(
-			"Full", nrow = nVar, ncol = nMan, free = FALSE,
-			values = dupMatVals, dimnames = list(selDVs, allManifests),
-			name = "dupMat"
-		)
-		model = OpenMx::mxModel(model, dupMat)
-	}
-
-	# Latent factor quadrature weights: fixed Gauss-Hermite or standardized 1-parameter SHASH
-	if (identical(latentDensity, "gaussian")) {
-		model = OpenMx::mxModel(
-			model,
-			OpenMx::mxMatrix("Full", nrow = Q, ncol = 1L, free = FALSE, values = weights, name = "W")
-		)
-	} else {
-		model = OpenMx::mxModel(
-			model,
-			OpenMx::mxMatrix("Unit", nrow = Q, ncol = 1L, name = "onesQ"),
-			OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = FALSE, values = m0Val, name = "m0Const"),
-			OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = freeSkewG, values = 0.0,
-				lbound = -1.5, ubound = 1.5, labels = "g_eps", name = "epsG"),
-			OpenMx::mxAlgebra(0.5 * (exp(epsG) - exp(-epsG)), name = "shEps"),
-			OpenMx::mxAlgebra(m0Const * shEps, name = "muY"),
-			OpenMx::mxAlgebra(sqrt(1 + (3 - m0Const^2) * (shEps^2)), name = "sdY"),
-			OpenMx::mxAlgebra((onesQ %*% muY) + (onesQ %*% sdY) * gGrid, name = "yGrid"),
-			OpenMx::mxAlgebra(log(yGrid + sqrt(1 + yGrid^2)) - (onesQ %*% epsG), name = "uGrid"),
-			OpenMx::mxAlgebra(0.5 * (exp(uGrid) - exp(-uGrid)), name = "shU"),
-			OpenMx::mxAlgebra(0.5 * (exp(uGrid) + exp(-uGrid)), name = "chU"),
-			OpenMx::mxAlgebra((chU / sqrt(1 + yGrid^2)) * exp(-0.5 * (shU^2)) + 1e-300, name = "W")
-		)
-	}
-
-	# Build Q quadrature mixture components using stock mxExpectationNormal + mxFitFunctionML(vector = TRUE)
-	compNames = paste0("GH_", seq_len(Q))
-	muBaseStr = paste0(name, ".nu + zq %x% ", name, ".lam1 + zq2c %x% ", name, ".lam2")
-	if (nCov > 0L) {
-		muBaseStr = paste0(muBaseStr, " + covDef %*% ", name, ".betaCov")
-	}
-	if (nCens > 0L) {
-		muExpr = parse(text = paste0("(", muBaseStr, ") %*% ", name, ".dupMat"))[[1L]]
-		sgExpr = parse(text = paste0("vec2diag(exp(", name, ".logPsi + zq %x% ", name, ".tau1) %*% ", name, ".dupMat)"))[[1L]]
-	} else {
-		muExpr = parse(text = muBaseStr)[[1L]]
-		sgExpr = parse(text = paste0("vec2diag(exp(", name, ".logPsi + zq %x% ", name, ".tau1))"))[[1L]]
-	}
-
-	for (q in seq_len(Q)) {
-		zqVal = nodes[q]
-		mZq = OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = FALSE, values = zqVal, name = "zq")
-		mZq2c = OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = FALSE, values = zqVal^2 - 1, name = "zq2c")
-		algMu = eval(as.call(list(quote(OpenMx::mxAlgebra), muExpr, name = "Mu")))
-		algSigma = eval(as.call(list(quote(OpenMx::mxAlgebra), sgExpr, name = "Sigma")))
-
-		compItems = list(mZq, mZq2c, algMu, algSigma)
-		if (nCov > 0L) {
-			mCovDef = OpenMx::mxMatrix(
-				"Full", nrow = 1L, ncol = nCov, free = FALSE,
-				labels = paste0("data.", covs), dimnames = list("cov", covs),
-				name = "covDef"
+	if (identical(useEngine, "nlcfa")) {
+		if (identical(latentDensity, "shash")) {
+			model = OpenMx::mxModel(
+				model,
+				OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = freeSkewG, values = 0.0,
+					lbound = -1.5, ubound = 1.5, labels = "g_eps", name = "epsG")
 			)
-			compItems[[length(compItems) + 1L]] = mCovDef
 		}
+		ffNlcfa = nativeFitFun(
+			nu = "nu",
+			lam1 = "lam1",
+			lam2 = "lam2",
+			logPsi = "logPsi",
+			tau1 = "tau1",
+			betaCov = if (nCov > 0L) "betaCov" else NA_character_,
+			epsG = if (identical(latentDensity, "shash")) "epsG" else NA_character_,
+			dims = selDVs,
+			covs = if (nCov > 0L) covs else character(0),
+			lower = nativeLower,
+			upper = nativeUpper,
+			nodes = nodes,
+			weights = weights,
+			latentDensity = latentDensity,
+			shashM0 = if (identical(latentDensity, "shash")) m0Val else NA_real_,
+			data = "data",
+			verbose = if (isTRUE(verbose)) 1L else 0L
+		)
+		model = OpenMx::mxModel(model, ffNlcfa)
+	} else {
 		if (nCens > 0L) {
-			mThr = OpenMx::mxMatrix(
-				"Full", nrow = 1L, ncol = nCens, free = thrFree,
-				values = thrVals, labels = thrLabels,
-				dimnames = list("thr1", censCols), name = "Thr"
+			dupMatVals = matrix(0, nrow = nVar, ncol = nMan)
+			colCursor = 1L
+			for (j in seq_len(nVar)) {
+				if (selDVs[j] %in% DEvars) {
+					dupMatVals[j, colCursor] = 1
+					dupMatVals[j, colCursor + 1L] = 1
+					colCursor = colCursor + 2L
+				} else {
+					dupMatVals[j, colCursor] = 1
+					colCursor = colCursor + 1L
+				}
+			}
+			dupMat = OpenMx::mxMatrix(
+				"Full", nrow = nVar, ncol = nMan, free = FALSE,
+				values = dupMatVals, dimnames = list(selDVs, allManifests),
+				name = "dupMat"
 			)
-			compItems[[length(compItems) + 1L]] = mThr
-			expQ = OpenMx::mxExpectationNormal(
-				covariance = "Sigma", means = "Mu",
-				thresholds = "Thr", threshnames = censCols,
-				dimnames = allManifests
+			model = OpenMx::mxModel(model, dupMat)
+		}
+
+		# Latent factor quadrature weights: fixed Gauss-Hermite or standardized 1-parameter SHASH
+		if (identical(latentDensity, "gaussian")) {
+			model = OpenMx::mxModel(
+				model,
+				OpenMx::mxMatrix("Full", nrow = Q, ncol = 1L, free = FALSE, values = weights, name = "W")
 			)
 		} else {
-			expQ = OpenMx::mxExpectationNormal(
-				covariance = "Sigma", means = "Mu",
-				dimnames = allManifests
+			model = OpenMx::mxModel(
+				model,
+				OpenMx::mxMatrix("Unit", nrow = Q, ncol = 1L, name = "onesQ"),
+				OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = FALSE, values = m0Val, name = "m0Const"),
+				OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = freeSkewG, values = 0.0,
+					lbound = -1.5, ubound = 1.5, labels = "g_eps", name = "epsG"),
+				OpenMx::mxAlgebra(0.5 * (exp(epsG) - exp(-epsG)), name = "shEps"),
+				OpenMx::mxAlgebra(m0Const * shEps, name = "muY"),
+				OpenMx::mxAlgebra(sqrt(1 + (3 - m0Const^2) * (shEps^2)), name = "sdY"),
+				OpenMx::mxAlgebra((onesQ %*% muY) + (onesQ %*% sdY) * gGrid, name = "yGrid"),
+				OpenMx::mxAlgebra(log(yGrid + sqrt(1 + yGrid^2)) - (onesQ %*% epsG), name = "uGrid"),
+				OpenMx::mxAlgebra(0.5 * (exp(uGrid) - exp(-uGrid)), name = "shU"),
+				OpenMx::mxAlgebra(0.5 * (exp(uGrid) + exp(-uGrid)), name = "chU"),
+				OpenMx::mxAlgebra((chU / sqrt(1 + yGrid^2)) * exp(-0.5 * (shU^2)) + 1e-300, name = "W")
 			)
 		}
-		compItems[[length(compItems) + 1L]] = expQ
-		compItems[[length(compItems) + 1L]] = OpenMx::mxFitFunctionML(vector = TRUE)
 
-		compQ = OpenMx::mxModel(compNames[q], compItems)
-		model = OpenMx::mxModel(model, compQ)
+		# Build Q quadrature mixture components using stock mxExpectationNormal + mxFitFunctionML(vector = TRUE)
+		compNames = paste0("GH_", seq_len(Q))
+		muBaseStr = paste0(name, ".nu + zq %x% ", name, ".lam1 + zq2c %x% ", name, ".lam2")
+		if (nCov > 0L) {
+			muBaseStr = paste0(muBaseStr, " + covDef %*% ", name, ".betaCov")
+		}
+		if (nCens > 0L) {
+			muExpr = parse(text = paste0("(", muBaseStr, ") %*% ", name, ".dupMat"))[[1L]]
+			sgExpr = parse(text = paste0("vec2diag(exp(", name, ".logPsi + zq %x% ", name, ".tau1) %*% ", name, ".dupMat)"))[[1L]]
+		} else {
+			muExpr = parse(text = muBaseStr)[[1L]]
+			sgExpr = parse(text = paste0("vec2diag(exp(", name, ".logPsi + zq %x% ", name, ".tau1))"))[[1L]]
+		}
+
+		for (q in seq_len(Q)) {
+			zqVal = nodes[q]
+			mZq = OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = FALSE, values = zqVal, name = "zq")
+			mZq2c = OpenMx::mxMatrix("Full", nrow = 1L, ncol = 1L, free = FALSE, values = zqVal^2 - 1, name = "zq2c")
+			algMu = eval(as.call(list(quote(OpenMx::mxAlgebra), muExpr, name = "Mu")))
+			algSigma = eval(as.call(list(quote(OpenMx::mxAlgebra), sgExpr, name = "Sigma")))
+
+			compItems = list(mZq, mZq2c, algMu, algSigma)
+			if (nCov > 0L) {
+				mCovDef = OpenMx::mxMatrix(
+					"Full", nrow = 1L, ncol = nCov, free = FALSE,
+					labels = paste0("data.", covs), dimnames = list("cov", covs),
+					name = "covDef"
+				)
+				compItems[[length(compItems) + 1L]] = mCovDef
+			}
+			if (nCens > 0L) {
+				mThr = OpenMx::mxMatrix(
+					"Full", nrow = 1L, ncol = nCens, free = thrFree,
+					values = thrVals, labels = thrLabels,
+					dimnames = list("thr1", censCols), name = "Thr"
+				)
+				compItems[[length(compItems) + 1L]] = mThr
+				expQ = OpenMx::mxExpectationNormal(
+					covariance = "Sigma", means = "Mu",
+					thresholds = "Thr", threshnames = censCols,
+					dimnames = allManifests
+				)
+			} else {
+				expQ = OpenMx::mxExpectationNormal(
+					covariance = "Sigma", means = "Mu",
+					dimnames = allManifests
+				)
+			}
+			compItems[[length(compItems) + 1L]] = expQ
+			compItems[[length(compItems) + 1L]] = OpenMx::mxFitFunctionML(vector = TRUE)
+
+			compQ = OpenMx::mxModel(compNames[q], compItems)
+			model = OpenMx::mxModel(model, compQ)
+		}
+
+		model = OpenMx::mxModel(
+			model,
+			OpenMx::mxExpectationMixture(components = compNames, weights = "W", scale = "sum"),
+			OpenMx::mxFitFunctionML()
+		)
 	}
 
-	model = OpenMx::mxModel(
-		model,
-		OpenMx::mxExpectationMixture(components = compNames, weights = "W", scale = "sum"),
-		OpenMx::mxFitFunctionML()
-	)
 	model = methods::as(model, "MxModelNLCFA")
 	model = OpenMx::omxAssignFirstParameters(model)
 
 	if (isTRUE(verbose)) {
-		message("umxNLCFA '", name, "': J=", nVar, " indicators (", nCens, " DE censored), covs=", nCov,
-			", density=", latentDensity, " (freeSkewG=", freeSkewG, "), freeLam2=", freeLam2,
-			", heteroscedastic=", heteroscedastic, ", Q=", Q, ".")
+		nCensInd = if (identical(useEngine, "nlcfa")) sum(is.finite(nativeLower) | is.finite(nativeUpper)) else nCens
+		message("umxNLCFA '", name, "': engine=", useEngine, ", J=", nVar, " indicators (", nCensInd,
+			" censored), covs=", nCov, ", density=", latentDensity, " (freeSkewG=", freeSkewG,
+			"), freeLam2=", freeLam2, ", heteroscedastic=", heteroscedastic, ", Q=", Q, ".")
 	}
 
 	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard, std = NULL, refModels = FALSE)
@@ -862,17 +1222,19 @@ umxSummaryNLCFA <- function(model, digits = 3, showDiagnostics = TRUE, ...) {
 	densityType = if (is.null(model$epsG)) "gaussian" else "shash"
 	isFreeSkew = !is.null(model$epsG) && isTRUE(model$epsG$free[1L, 1L])
 	isHetero = any(model$tau1$free)
+	engineName = if (inherits(model$fitfunction, "MxFitFunctionNLCFA")) "nlcfa" else "mixture"
 
 	fitRow = data.frame(
-		Model   = model$name,
-		N       = nObs,
-		Q       = length(z),
-		Density = if (identical(densityType, "shash") && !isFreeSkew) "shash(fixed=0)" else densityType,
-		EP      = nEp,
+		Model    = model$name,
+		Engine   = engineName,
+		N        = nObs,
+		Q        = length(z),
+		Density  = if (identical(densityType, "shash") && !isFreeSkew) "shash(fixed=0)" else densityType,
+		EP       = nEp,
 		minus2LL = m2ll,
-		AIC     = aicVal,
-		BIC     = bicVal,
-		Status  = model$output$status$code,
+		AIC      = aicVal,
+		BIC      = bicVal,
+		Status   = model$output$status$code,
 		stringsAsFactors = FALSE
 	)
 	umx_print(fitRow, digits = digits, caption = paste0("Model Fit Summary for '", model$name, "'"))
@@ -909,31 +1271,42 @@ umxSummaryNLCFA <- function(model, digits = 3, showDiagnostics = TRUE, ...) {
 	}
 	umx_print(parTab, digits = digits, caption = "Indicator Parameters and Implied g Variance Share (g = -2, 0, +2 SD)")
 
-	# Reconstruct DEvars and double-entry suffixes from dupMat if present
-	deBase = character(0)
-	deSuffix = c("_cont", "_cens")
-	if (!is.null(model$dupMat)) {
-		rowCounts = rowSums(model$dupMat$values)
-		deBase = selDVs[rowCounts > 1.5]
-		if (length(deBase) > 0L) {
-			firstBase = deBase[1L]
-			pairCols = colnames(model$dupMat$values)[model$dupMat$values[firstBase, ] > 0.5]
-			if (length(pairCols) == 2L) {
-				deSuffix = c(
-					sub(paste0("^", firstBase), "", pairCols[1L]),
-					sub(paste0("^", firstBase), "", pairCols[2L])
-				)
+	# Reconstruct censoring diagnostics for either native bounds or DE dupMat
+	if (inherits(model$fitfunction, "MxFitFunctionNLCFA")) {
+		diagTab = xmu_nlcfa_diagnostics(
+			model$data$observed,
+			selDVs = selDVs,
+			DEvars = character(0),
+			lower = model$fitfunction@lower,
+			upper = model$fitfunction@upper
+		)
+	} else {
+		deBase = character(0)
+		deSuffix = c("_cont", "_cens")
+		if (!is.null(model$dupMat)) {
+			rowCounts = rowSums(model$dupMat$values)
+			deBase = selDVs[rowCounts > 1.5]
+			if (length(deBase) > 0L) {
+				firstBase = deBase[1L]
+				pairCols = colnames(model$dupMat$values)[model$dupMat$values[firstBase, ] > 0.5]
+				if (length(pairCols) == 2L) {
+					deSuffix = c(
+						sub(paste0("^", firstBase), "", pairCols[1L]),
+						sub(paste0("^", firstBase), "", pairCols[2L])
+					)
+				}
 			}
 		}
+		diagTab = xmu_nlcfa_diagnostics(model$data$observed, selDVs = selDVs, DEvars = deBase, doubleEntrySuffix = deSuffix)
 	}
-	diagTab = xmu_nlcfa_diagnostics(model$data$observed, selDVs = selDVs, DEvars = deBase, doubleEntrySuffix = deSuffix)
+
 	if (isTRUE(showDiagnostics)) {
 		umx_print(diagTab, digits = digits, caption = "Observed Indicator Distributional & Censoring Diagnostics")
 		uncensCeiling = (diagTab$PctCens == 0) & is.finite(diagTab$PctMax) & (diagTab$PctMax >= 5)
 		if (any(uncensCeiling)) {
 			message("Note: uncensored indicator(s) with >= 5% at maximum score: ",
 				paste(diagTab$Indicator[uncensCeiling], collapse = ", "),
-				". Consider double-entry Tobit censoring via umx_make_double_entry_data() and DEvars.")
+				". Consider Tobit censoring via lower/upper bounds or umx_make_double_entry_data() and DEvars.")
 		}
 	}
 
@@ -1068,11 +1441,15 @@ plot.MxModelNLCFA <- umxPlotNLCFA
 #' 3. `linear_shash`: Skewed linear \eqn{g} (`freeLam2 = FALSE, freeSkewG = TRUE`).
 #' 4. `nlcfa_shash`: Full `SHASH` NLCFA (`freeLam2 = TRUE, freeSkewG = TRUE`).
 #'
+#' Nested models are warm-started from their parent submodels, and `nlcfa_shash`
+#' is evaluated from both the `linear_shash` and `nlcfa_gauss` warm starts
+#' (retaining the lower `-2LL` converged solution) to guard against local minima.
+#'
 #' Comparing `nlcfa_gauss` against `linear_gauss` reproduces the standard SLODR
 #' test; comparing `linear_shash` against `linear_gauss` tests latent \eqn{g}
 #' skewness; and comparing `nlcfa_shash` against `linear_shash` tests whether
 #' nonlinear differentiation persists once latent \eqn{g} skewness (and any
-#' double-entry floor/ceiling censoring in `DEvars`) is modeled.
+#' floor/ceiling censoring in `lower`/`upper` or `DEvars`) is modeled.
 #'
 #' @param selDVs Character vector of base indicator names (at least 3).
 #' @param data A raw `data.frame` (or `umx_double_entry_data` from [umx_make_double_entry_data()]).
@@ -1081,10 +1458,13 @@ plot.MxModelNLCFA <- umxPlotNLCFA
 #' @param doubleEntrySuffix Length-2 suffix vector (default `c("_cont", "_cens")`).
 #' @param fixCensorThresholds One of `c("yes", "auto", "no")` (passed to [umxNLCFA()]).
 #' @param censorCuts Optional named numeric vector of known censoring cuts.
+#' @param lower Optional numeric vector of direct left (floor) censoring bounds (passed to [umxNLCFA()]).
+#' @param upper Optional numeric vector of direct right (ceiling) censoring bounds (passed to [umxNLCFA()]).
 #' @param covs Optional character vector of complete numeric covariates.
 #' @param heteroscedastic Logical; allow log-linear residual heteroscedasticity `tau1` in all 4 models (default `FALSE`).
 #' @param Q Integer number of shared quadrature nodes (default `25L`).
 #' @param anchor Indicator index or name for positive loading sign identification (default `1L`).
+#' @param engine Backend estimation engine passed to [umxNLCFA()]: `"auto"` (default), `"nlcfa"`, or `"mixture"`.
 #' @param tryHard Passed to [umxNLCFA()] (default `"no"`).
 #' @param optimizer Optional OpenMx optimizer name (restored on exit).
 #' @param digits Decimal places for printed comparison table (default `3`).
@@ -1111,11 +1491,14 @@ plot.MxModelNLCFA <- umxPlotNLCFA
 umxSLODR <- function(selDVs, data, name = "SLODR",
 	DEvars = NULL, doubleEntrySuffix = c("_cont", "_cens"),
 	fixCensorThresholds = c("yes", "auto", "no"), censorCuts = NULL,
+	lower = NULL, upper = NULL,
 	covs = NULL, heteroscedastic = FALSE, Q = 25L, anchor = 1L,
+	engine = c("auto", "nlcfa", "mixture"),
 	tryHard = c("no", "yes", "ordinal", "search", "auto"),
 	optimizer = NULL, digits = 3, verbose = FALSE) {
 
 	fixCensorThresholds = match.arg(fixCensorThresholds)
+	engine = match.arg(engine)
 	tryHard = match.arg(tryHard)
 	Q = as.integer(Q)
 
@@ -1126,38 +1509,59 @@ umxSLODR <- function(selDVs, data, name = "SLODR",
 		on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
 	}
 
+	runSubmodel = function(m) {
+		xmu_safe_run_summary(m, autoRun = TRUE, tryHard = tryHard, summary = FALSE, std = NULL, refModels = FALSE)
+	}
+
 	mLinGauss = umxNLCFA(
 		name = paste0(name, "_LinGauss"), selDVs = selDVs, data = data,
 		DEvars = DEvars, doubleEntrySuffix = doubleEntrySuffix,
 		fixCensorThresholds = fixCensorThresholds, censorCuts = censorCuts,
+		lower = lower, upper = upper,
 		covs = covs, freeLam2 = FALSE, heteroscedastic = heteroscedastic,
 		latentDensity = "shash", freeSkewG = FALSE, Q = Q, anchor = anchor,
-		autoRun = TRUE, tryHard = tryHard, verbose = verbose
+		engine = engine, autoRun = FALSE, tryHard = tryHard, verbose = verbose
 	)
+	mLinGauss = runSubmodel(mLinGauss)
+
 	mNlcfaGauss = umxNLCFA(
 		name = paste0(name, "_NlcfaGauss"), selDVs = selDVs, data = data,
 		DEvars = DEvars, doubleEntrySuffix = doubleEntrySuffix,
 		fixCensorThresholds = fixCensorThresholds, censorCuts = censorCuts,
+		lower = lower, upper = upper,
 		covs = covs, freeLam2 = TRUE, heteroscedastic = heteroscedastic,
 		latentDensity = "shash", freeSkewG = FALSE, Q = Q, anchor = anchor,
-		autoRun = TRUE, tryHard = tryHard, verbose = verbose
+		engine = engine, autoRun = FALSE, tryHard = tryHard, verbose = verbose
 	)
+	mNlcfaGauss = xmu_nlcfa_copy_starts(mNlcfaGauss, mLinGauss, copyLam2 = FALSE, copyEpsG = FALSE)
+	mNlcfaGauss = runSubmodel(mNlcfaGauss)
+
 	mLinShash = umxNLCFA(
 		name = paste0(name, "_LinShash"), selDVs = selDVs, data = data,
 		DEvars = DEvars, doubleEntrySuffix = doubleEntrySuffix,
 		fixCensorThresholds = fixCensorThresholds, censorCuts = censorCuts,
+		lower = lower, upper = upper,
 		covs = covs, freeLam2 = FALSE, heteroscedastic = heteroscedastic,
 		latentDensity = "shash", freeSkewG = TRUE, Q = Q, anchor = anchor,
-		autoRun = TRUE, tryHard = tryHard, verbose = verbose
+		engine = engine, autoRun = FALSE, tryHard = tryHard, verbose = verbose
 	)
-	mNlcfaShash = umxNLCFA(
+	mLinShash = xmu_nlcfa_copy_starts(mLinShash, mLinGauss, copyLam2 = FALSE, copyEpsG = FALSE)
+	mLinShash = runSubmodel(mLinShash)
+
+	mNlcfaShashBase = umxNLCFA(
 		name = paste0(name, "_NlcfaShash"), selDVs = selDVs, data = data,
 		DEvars = DEvars, doubleEntrySuffix = doubleEntrySuffix,
 		fixCensorThresholds = fixCensorThresholds, censorCuts = censorCuts,
+		lower = lower, upper = upper,
 		covs = covs, freeLam2 = TRUE, heteroscedastic = heteroscedastic,
 		latentDensity = "shash", freeSkewG = TRUE, Q = Q, anchor = anchor,
-		autoRun = TRUE, tryHard = tryHard, verbose = verbose
+		engine = engine, autoRun = FALSE, tryHard = tryHard, verbose = verbose
 	)
+	mStartFromShash = xmu_nlcfa_copy_starts(mNlcfaShashBase, mLinShash, copyLam2 = FALSE, copyEpsG = TRUE)
+	mCandA = runSubmodel(mStartFromShash)
+	mStartFromNlcfa = xmu_nlcfa_copy_starts(mNlcfaShashBase, mNlcfaGauss, copyLam2 = TRUE, copyEpsG = FALSE)
+	mCandB = runSubmodel(mStartFromNlcfa)
+	mNlcfaShash = xmu_nlcfa_pick_better(mCandA, mCandB)
 
 	modelList = list(
 		linear_gauss = mLinGauss,
@@ -1232,11 +1636,21 @@ umxSLODR <- function(selDVs, data, name = "SLODR",
 		makeLrtRow("SLODR Beyond Skew (NLCFA-SHASH vs Linear-SHASH)", mLinShash, mNlcfaShash)
 	)
 
-	deBase = character(0)
-	if (!is.null(mLinGauss$dupMat)) {
-		deBase = colnames(mLinGauss$nu$values)[rowSums(mLinGauss$dupMat$values) > 1.5]
+	if (inherits(mLinGauss$fitfunction, "MxFitFunctionNLCFA")) {
+		diagTab = xmu_nlcfa_diagnostics(
+			mLinGauss$data$observed,
+			selDVs = colnames(mLinGauss$nu$values),
+			DEvars = character(0),
+			lower = mLinGauss$fitfunction@lower,
+			upper = mLinGauss$fitfunction@upper
+		)
+	} else {
+		deBase = character(0)
+		if (!is.null(mLinGauss$dupMat)) {
+			deBase = colnames(mLinGauss$nu$values)[rowSums(mLinGauss$dupMat$values) > 1.5]
+		}
+		diagTab = xmu_nlcfa_diagnostics(mLinGauss$data$observed, selDVs = colnames(mLinGauss$nu$values), DEvars = deBase, doubleEntrySuffix = doubleEntrySuffix)
 	}
-	diagTab = xmu_nlcfa_diagnostics(mLinGauss$data$observed, selDVs = colnames(mLinGauss$nu$values), DEvars = deBase, doubleEntrySuffix = doubleEntrySuffix)
 
 	res = list(
 		models      = modelList,

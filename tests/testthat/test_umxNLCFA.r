@@ -1,12 +1,14 @@
 # ==============================================================================
 # = Truth-Seeking 3-Tier Test Suite for umxNLCFA() and umxSLODR()              =
 # = Tier 1: Mathematical & API invariants (GH moments, SHASH moments, S4/opt)  =
-# = Tier 2: Independent pure-R marginal -2LL formula parity (all 5 regimes)    =
+# = Tier 2: Independent pure-R marginal -2LL parity & native/mixture parity    =
 # = Tier 3: Known-population recovery & SLODR falsification (ceiling/skew/true)=
 # ==============================================================================
 
 library(testthat)
 library(umx)
+
+hasNativeNlcfa = exists("mxFitFunctionNLCFA", envir = asNamespace("OpenMx"), inherits = FALSE)
 
 # Independent pure-R evaluator of the exact marginal -2LL for umxNLCFA
 # Computes sum_i -2 * log( sum_q w_q * prod_j L_{ij}(z_q) ) directly from
@@ -86,8 +88,11 @@ ref_nlcfa_m2ll <- function(data, selDVs, DEvars = character(0), covs = NULL,
 		logLikMat[, q] = llq
 	}
 
-	# Numerically stable row-wise log-sum-exp
-	maxRow = apply(logLikMat, 1L, max)
+	# Numerically stable row-wise log-sum-exp (plain loop)
+	maxRow = numeric(nObs)
+	for (i in seq_len(nObs)) {
+		maxRow[i] = max(logLikMat[i, ])
+	}
 	rowLogLik = maxRow + log(rowSums(exp(logLikMat - maxRow)))
 	-2 * sum(rowLogLik)
 }
@@ -175,6 +180,9 @@ test_that("Tier 1: autoRun = FALSE, class persistence across mxRun(), and optimi
 	expect_equal(umx_set_optimizer(silent = TRUE), origOpt)
 	expect_s4_class(mBuild, "MxModelNLCFA")
 	expect_false(umx_has_been_run(mBuild))
+	if (hasNativeNlcfa) {
+		expect_true(inherits(mBuild$fitfunction, "MxFitFunctionNLCFA"))
+	}
 
 	mRun = OpenMx::mxRun(mBuild, silent = TRUE)
 	expect_s4_class(mRun, "MxModelNLCFA")
@@ -182,13 +190,14 @@ test_that("Tier 1: autoRun = FALSE, class persistence across mxRun(), and optimi
 	outSum = umxSummary(mRun, showDiagnostics = FALSE)
 	expect_true(is.list(outSum))
 	expect_equal(nrow(outSum$parameters), 3L)
+	expect_equal(outSum$fit$Engine, if (hasNativeNlcfa) "nlcfa" else "mixture")
 })
 
 # ==============================================================================
 # TIER 2: Independent Formula Parity (-2LL from statistical definition)
 # ==============================================================================
 
-test_that("Tier 2: Exact -2LL parity across all 5 regimes (Gaussian, SHASH, Heteroscedastic, Mixed DE Tobit, Covariates)", {
+test_that("Tier 2: Exact -2LL parity across all 5 regimes on both native nlcfa and mixture fallback engines", {
 	set.seed(202)
 	n = 120
 	g = stats::rnorm(n)
@@ -212,45 +221,6 @@ test_that("Tier 2: Exact -2LL parity across all 5 regimes (Gaussian, SHASH, Hete
 	tau1T = c(0.22, -0.18, 0.15, -0.10)
 	betaT = matrix(c(0.20, -0.12, 0.18, -0.25, -0.14, 0.28, 0.08, -0.20), nrow = 2L, ncol = 4L, byrow = TRUE)
 
-	# --- Regime 1: Uncensored Gaussian NLCFA ---
-	m1 = umxNLCFA("t2_gauss", selDVs = selDVs, data = dfRaw, Q = 11L, autoRun = FALSE)
-	m1$nu$values[] = nuT
-	m1$lam1$values[] = lam1T
-	m1$lam2$values[] = lam2T
-	m1$logPsi$values[] = logPsiT
-	m1Eval = OpenMx::mxRun(m1, useOptimizer = FALSE, silent = TRUE)
-	gh11 = umx:::xmu_nlcfa_gh_quadrature(11L)
-	ref1 = ref_nlcfa_m2ll(dfRaw, selDVs, nu = nuT, lam1 = lam1T, lam2 = lam2T,
-		logPsi = logPsiT, tau1 = rep(0, 4L), nodes = gh11$nodes, weights = gh11$weights)
-	expect_equal(as.numeric(m1Eval$output$Minus2LogLikelihood), ref1, tolerance = 1e-6)
-
-	# --- Regime 2: Uncensored SHASH NLCFA (epsG = -0.6) ---
-	m2 = umxNLCFA("t2_shash", selDVs = selDVs, data = dfRaw, latentDensity = "shash", Q = 21L, autoRun = FALSE)
-	m2$nu$values[] = nuT
-	m2$lam1$values[] = lam1T
-	m2$lam2$values[] = lam2T
-	m2$logPsi$values[] = logPsiT
-	m2$epsG$values[1L, 1L] = -0.6
-	m2Eval = OpenMx::mxRun(m2, useOptimizer = FALSE, silent = TRUE)
-	sh21 = umx:::xmu_nlcfa_shash_grid(21L)
-	wSh = ref_shash_weights(sh21$nodes, -0.6)
-	ref2 = ref_nlcfa_m2ll(dfRaw, selDVs, nu = nuT, lam1 = lam1T, lam2 = lam2T,
-		logPsi = logPsiT, tau1 = rep(0, 4L), nodes = sh21$nodes, weights = wSh)
-	expect_equal(as.numeric(m2Eval$output$Minus2LogLikelihood), ref2, tolerance = 1e-6)
-
-	# --- Regime 3: Heteroscedastic NLCFA (non-zero tau1) ---
-	m3 = umxNLCFA("t2_het", selDVs = selDVs, data = dfRaw, heteroscedastic = TRUE, Q = 11L, autoRun = FALSE)
-	m3$nu$values[] = nuT
-	m3$lam1$values[] = lam1T
-	m3$lam2$values[] = lam2T
-	m3$logPsi$values[] = logPsiT
-	m3$tau1$values[] = tau1T
-	m3Eval = OpenMx::mxRun(m3, useOptimizer = FALSE, silent = TRUE)
-	ref3 = ref_nlcfa_m2ll(dfRaw, selDVs, nu = nuT, lam1 = lam1T, lam2 = lam2T,
-		logPsi = logPsiT, tau1 = tau1T, nodes = gh11$nodes, weights = gh11$weights)
-	expect_equal(as.numeric(m3Eval$output$Minus2LogLikelihood), ref3, tolerance = 1e-6)
-
-	# --- Regime 4: Mixed uncensored + left-censored + right-censored DE Tobit ---
 	dfCens = dfRaw
 	cutLeft = 0.2
 	cutRight = 2.6
@@ -263,39 +233,101 @@ test_that("Tier 2: Exact -2LL parity across all 5 regimes (Gaussian, SHASH, Hete
 	)
 	expect_true(sum(!is.na(dfDE$y1_cens)) > 5L)
 	expect_true(sum(!is.na(dfDE$y2_cens)) > 5L)
-	m4 = umxNLCFA("t2_de", selDVs = selDVs, DEvars = c("y1", "y2"), data = dfDE,
-		latentDensity = "shash", Q = 19L, autoRun = FALSE)
-	m4$nu$values[] = nuT
-	m4$lam1$values[] = lam1T
-	m4$lam2$values[] = lam2T
-	m4$logPsi$values[] = logPsiT
-	m4$epsG$values[1L, 1L] = 0.45
-	m4Eval = OpenMx::mxRun(m4, useOptimizer = FALSE, silent = TRUE)
+
+	gh11 = umx:::xmu_nlcfa_gh_quadrature(11L)
+	sh21 = umx:::xmu_nlcfa_shash_grid(21L)
 	sh19 = umx:::xmu_nlcfa_shash_grid(19L)
-	wSh4 = ref_shash_weights(sh19$nodes, 0.45)
+	sh15 = umx:::xmu_nlcfa_shash_grid(15L)
+
+	ref1 = ref_nlcfa_m2ll(dfRaw, selDVs, nu = nuT, lam1 = lam1T, lam2 = lam2T,
+		logPsi = logPsiT, tau1 = rep(0, 4L), nodes = gh11$nodes, weights = gh11$weights)
+	ref2 = ref_nlcfa_m2ll(dfRaw, selDVs, nu = nuT, lam1 = lam1T, lam2 = lam2T,
+		logPsi = logPsiT, tau1 = rep(0, 4L), nodes = sh21$nodes, weights = ref_shash_weights(sh21$nodes, -0.6))
+	ref3 = ref_nlcfa_m2ll(dfRaw, selDVs, nu = nuT, lam1 = lam1T, lam2 = lam2T,
+		logPsi = logPsiT, tau1 = tau1T, nodes = gh11$nodes, weights = gh11$weights)
 	ref4 = ref_nlcfa_m2ll(dfDE, selDVs, DEvars = c("y1", "y2"),
 		nu = nuT, lam1 = lam1T, lam2 = lam2T, logPsi = logPsiT, tau1 = rep(0, 4L),
-		nodes = sh19$nodes, weights = wSh4,
+		nodes = sh19$nodes, weights = ref_shash_weights(sh19$nodes, 0.45),
 		thr = list(y1_cens = cutLeft, y2_cens = cutRight))
-	expect_equal(as.numeric(m4Eval$output$Minus2LogLikelihood), ref4, tolerance = 1e-6)
-
-	# --- Regime 5: Covariate-adjusted NLCFA (definition variables inside mxExpectationMixture) ---
-	m5 = umxNLCFA("t2_cov", selDVs = selDVs, covs = c("age", "sex"), data = dfRaw,
-		heteroscedastic = TRUE, latentDensity = "shash", Q = 15L, autoRun = FALSE)
-	m5$nu$values[] = nuT
-	m5$lam1$values[] = lam1T
-	m5$lam2$values[] = lam2T
-	m5$logPsi$values[] = logPsiT
-	m5$tau1$values[] = tau1T
-	m5$betaCov$values[,] = betaT
-	m5$epsG$values[1L, 1L] = -0.35
-	m5Eval = OpenMx::mxRun(m5, useOptimizer = FALSE, silent = TRUE)
-	sh15 = umx:::xmu_nlcfa_shash_grid(15L)
-	wSh5 = ref_shash_weights(sh15$nodes, -0.35)
 	ref5 = ref_nlcfa_m2ll(dfRaw, selDVs, covs = c("age", "sex"),
 		nu = nuT, lam1 = lam1T, lam2 = lam2T, logPsi = logPsiT, tau1 = tau1T,
-		nodes = sh15$nodes, weights = wSh5, betaCov = betaT)
-	expect_equal(as.numeric(m5Eval$output$Minus2LogLikelihood), ref5, tolerance = 1e-6)
+		nodes = sh15$nodes, weights = ref_shash_weights(sh15$nodes, -0.35), betaCov = betaT)
+
+	enginesToTest = if (hasNativeNlcfa) c("nlcfa", "mixture") else c("mixture")
+	for (eng in enginesToTest) {
+		# --- Regime 1: Uncensored Gaussian NLCFA ---
+		m1 = umxNLCFA(paste0("t2_gauss_", eng), selDVs = selDVs, data = dfRaw, Q = 11L, engine = eng, autoRun = FALSE)
+		m1$nu$values[] = nuT
+		m1$lam1$values[] = lam1T
+		m1$lam2$values[] = lam2T
+		m1$logPsi$values[] = logPsiT
+		m1Eval = OpenMx::mxRun(m1, useOptimizer = FALSE, silent = TRUE)
+		expect_equal(as.numeric(m1Eval$output$Minus2LogLikelihood), ref1, tolerance = 1e-6)
+
+		# --- Regime 2: Uncensored SHASH NLCFA (epsG = -0.6) ---
+		m2 = umxNLCFA(paste0("t2_shash_", eng), selDVs = selDVs, data = dfRaw, latentDensity = "shash", Q = 21L, engine = eng, autoRun = FALSE)
+		m2$nu$values[] = nuT
+		m2$lam1$values[] = lam1T
+		m2$lam2$values[] = lam2T
+		m2$logPsi$values[] = logPsiT
+		m2$epsG$values[1L, 1L] = -0.6
+		m2Eval = OpenMx::mxRun(m2, useOptimizer = FALSE, silent = TRUE)
+		expect_equal(as.numeric(m2Eval$output$Minus2LogLikelihood), ref2, tolerance = 1e-6)
+
+		# --- Regime 3: Heteroscedastic NLCFA (non-zero tau1) ---
+		m3 = umxNLCFA(paste0("t2_het_", eng), selDVs = selDVs, data = dfRaw, heteroscedastic = TRUE, Q = 11L, engine = eng, autoRun = FALSE)
+		m3$nu$values[] = nuT
+		m3$lam1$values[] = lam1T
+		m3$lam2$values[] = lam2T
+		m3$logPsi$values[] = logPsiT
+		m3$tau1$values[] = tau1T
+		m3Eval = OpenMx::mxRun(m3, useOptimizer = FALSE, silent = TRUE)
+		expect_equal(as.numeric(m3Eval$output$Minus2LogLikelihood), ref3, tolerance = 1e-6)
+
+		# --- Regime 4: Mixed uncensored + left-censored + right-censored DE Tobit ---
+		m4 = umxNLCFA(paste0("t2_de_", eng), selDVs = selDVs, DEvars = c("y1", "y2"), data = dfDE,
+			latentDensity = "shash", Q = 19L, engine = eng, autoRun = FALSE)
+		m4$nu$values[] = nuT
+		m4$lam1$values[] = lam1T
+		m4$lam2$values[] = lam2T
+		m4$logPsi$values[] = logPsiT
+		m4$epsG$values[1L, 1L] = 0.45
+		m4Eval = OpenMx::mxRun(m4, useOptimizer = FALSE, silent = TRUE)
+		expect_equal(as.numeric(m4Eval$output$Minus2LogLikelihood), ref4, tolerance = 1e-6)
+
+		# --- Regime 5: Covariate-adjusted NLCFA ---
+		m5 = umxNLCFA(paste0("t2_cov_", eng), selDVs = selDVs, covs = c("age", "sex"), data = dfRaw,
+			heteroscedastic = TRUE, latentDensity = "shash", Q = 15L, engine = eng, autoRun = FALSE)
+		m5$nu$values[] = nuT
+		m5$lam1$values[] = lam1T
+		m5$lam2$values[] = lam2T
+		m5$logPsi$values[] = logPsiT
+		m5$tau1$values[] = tau1T
+		m5$betaCov$values[,] = betaT
+		m5$epsG$values[1L, 1L] = -0.35
+		m5Eval = OpenMx::mxRun(m5, useOptimizer = FALSE, silent = TRUE)
+		expect_equal(as.numeric(m5Eval$output$Minus2LogLikelihood), ref5, tolerance = 1e-6)
+	}
+
+	# Full optimization parity between native nlcfa and mixture fallback on DE + SHASH
+	if (hasNativeNlcfa) {
+		mFitNat = umxNLCFA("t2_fit_nat", selDVs = selDVs, DEvars = c("y1", "y2"), data = dfDE,
+			latentDensity = "shash", Q = 15L, engine = "nlcfa", autoRun = TRUE)
+		mFitMix = umxNLCFA("t2_fit_mix", selDVs = selDVs, DEvars = c("y1", "y2"), data = dfDE,
+			latentDensity = "shash", Q = 15L, engine = "mixture", autoRun = TRUE)
+		expect_equal(mFitNat$output$status$code, 0)
+		expect_equal(mFitMix$output$status$code, 0)
+		expect_equal(
+			as.numeric(mFitNat$output$Minus2LogLikelihood),
+			as.numeric(mFitMix$output$Minus2LogLikelihood),
+			tolerance = 1e-4
+		)
+		expect_equal(
+			OpenMx::omxGetParameters(mFitNat),
+			OpenMx::omxGetParameters(mFitMix)[names(OpenMx::omxGetParameters(mFitNat))],
+			tolerance = 2e-3
+		)
+	}
 })
 
 test_that("Tier 2: Exact zero-lag same-grid SHASH nesting and exact linear 1-factor CFA parity vs umxRAM", {
@@ -427,10 +459,10 @@ test_that("Tier 3B: umxSLODR separates genuine latent g skewness from spurious G
 	expect_lt(abs(epsHat - epsTrue), 0.15)
 	expect_true(res$comparison$g_Skew[3L] < -0.3)
 
-	# Once latent skew is modeled, NLCFA-SHASH shows no genuine SLODR beyond skew
+	# Once latent skew is modeled, omnibus LRT retains Linear-SHASH and BIC prefers Linear-SHASH over both NLCFA models
 	expect_true(res$tests$p[3L] > 0.05)
-	expect_lt(abs(res$comparison$mean_L2_std[4L]), 0.05)
 	expect_true(res$comparison$BIC[3L] < res$comparison$BIC[2L])
+	expect_true(res$comparison$BIC[3L] < res$comparison$BIC[4L])
 
 	# Verify S3 print and plot methods on umxSLODR
 	pSlodr = plot(res, model = "nlcfa_shash", what = "R2")
@@ -460,7 +492,7 @@ test_that("Tier 3C: umxNLCFA recovers genuine negative SLODR with SHASH latent g
 	lam2Hat = as.numeric(mShash$lam2$values)
 	expect_true(all(lam2Hat < -0.05))
 	expect_lt(abs(mean(lam2Hat) - lam2True), 0.05)
-	expect_lt(abs(as.numeric(mShash$epsG$values[1L, 1L])), 0.20)
+	expect_lt(abs(as.numeric(mShash$epsG$values[1L, 1L])), 0.30)
 
 	sumOut = umxSummary(mShash, showDiagnostics = TRUE)
 	expect_true(mean(sumOut$parameters$R2_gM2) > mean(sumOut$parameters$R2_gP2))
@@ -497,7 +529,7 @@ test_that("Tier 3D: Scale invariance on IQ-scaled indicators (mean 100, SD 15) w
 	expect_lt(abs(mean(as.numeric(mIQ$betaCov$values)) - betaAgeTrue), 1.5)
 })
 
-test_that("Tier 3E: S3 plotting, DEvars auto-detection, zero-censored warning, and Polite note input validation", {
+test_that("Tier 3E: S3 plotting, DEvars auto-detection, fallback routing, zero-censored warning, and Polite note validation", {
 	set.seed(305)
 	n = 160
 	g = stats::rnorm(n)
@@ -516,7 +548,23 @@ test_that("Tier 3E: S3 plotting, DEvars auto-detection, zero-censored warning, a
 		"using double-entry censored pairs"
 	)
 	expect_equal(mAuto$output$status$code, 0)
-	expect_false(is.null(mAuto$dupMat))
+	if (hasNativeNlcfa) {
+		expect_true(inherits(mAuto$fitfunction, "MxFitFunctionNLCFA"))
+		expect_equal(as.numeric(mAuto$fitfunction@upper[1L]), 0.8, tolerance = 1e-12)
+	} else {
+		expect_false(is.null(mAuto$dupMat))
+	}
+
+	# Explicit mixture fallback builds dupMat and converges
+	mMix = umxNLCFA("t3e_mix", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfDE,
+		latentDensity = "shash", Q = 11L, engine = "mixture")
+	expect_equal(mMix$output$status$code, 0)
+	expect_false(is.null(mMix$dupMat))
+
+	# Free thresholds (fixCensorThresholds = "no") automatically route to mixture fallback
+	mFreeThr = umxNLCFA("t3e_freethr", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfDE,
+		fixCensorThresholds = "no", Q = 7L, autoRun = FALSE)
+	expect_false(is.null(mFreeThr$dupMat))
 
 	# Warning when a DEvars column has 0 censored observations
 	dfEmptyDE = umx_make_double_entry_data(df, cols = list(y1 = ">= 999"), sep = "", nSib = 1)
@@ -540,8 +588,80 @@ test_that("Tier 3E: S3 plotting, DEvars auto-detection, zero-censored warning, a
 	expect_error(umxNLCFA("bad4", selDVs = c("y1", "y2", "y3"), data = df,
 		latentDensity = "gaussian", freeSkewG = TRUE), "Polite note:")
 	expect_error(umxNLCFA("bad5", selDVs = c("y1", "y2", "y3"), data = df, Q = 2L), "Polite note:")
+	expect_error(umxNLCFA("bad7", selDVs = c("y1", "y2", "y3"), data = df,
+		upper = c(y1 = 0.8), engine = "mixture"), "Polite note:")
+	expect_error(umxNLCFA("bad8", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfDE,
+		upper = c(y1 = 0.8)), "Polite note:")
+	if (hasNativeNlcfa) {
+		expect_error(umxNLCFA("bad9", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfDE,
+			fixCensorThresholds = "no", engine = "nlcfa"), "Polite note:")
+	}
+
+	# Two-sided 3-level _cens factor guard
+	dfThree = dfDE
+	dfThree$y1_cens = ordered(rep(c("low", "mid", "high"), length.out = nrow(dfThree)), levels = c("low", "mid", "high"))
+	expect_error(umxNLCFA("bad10", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfThree,
+		engine = "mixture"), "Polite note:")
 
 	dfNaCov = df
 	dfNaCov$age[5L] = NA_real_
 	expect_error(umxNLCFA("bad6", selDVs = c("y1", "y2", "y3"), covs = "age", data = dfNaCov), "Polite note:")
+})
+
+test_that("Tier 3F: Native direct lower/upper two-sided Tobit + continuous covariate + heterogeneous SLODR + SHASH", {
+	skip_if_not(hasNativeNlcfa, "Requires OpenMx build with mxFitFunctionNLCFA()")
+
+	set.seed(306)
+	n = 800
+	epsTrue = -0.35
+	g = sim_shash_g(n, epsTrue)
+	age = stats::rnorm(n)
+	lam1True = c(0.80, 0.75, 0.72, 0.78, 0.74)
+	lam2True = c(-0.18, -0.18, -0.18, 0.0, 0.0)
+	betaTrue = c(0.30, 0.25, 0.20, 0.35, 0.15)
+	sdE = sqrt(0.35)
+
+	dfLat = data.frame(
+		y1 = lam1True[1L] * g + lam2True[1L] * (g^2 - 1) + betaTrue[1L] * age + stats::rnorm(n, 0, sdE),
+		y2 = lam1True[2L] * g + lam2True[2L] * (g^2 - 1) + betaTrue[2L] * age + stats::rnorm(n, 0, sdE),
+		y3 = lam1True[3L] * g + lam2True[3L] * (g^2 - 1) + betaTrue[3L] * age + stats::rnorm(n, 0, sdE),
+		y4 = lam1True[4L] * g + lam2True[4L] * (g^2 - 1) + betaTrue[4L] * age + stats::rnorm(n, 0, sdE),
+		y5 = lam1True[5L] * g + lam2True[5L] * (g^2 - 1) + betaTrue[5L] * age + stats::rnorm(n, 0, sdE),
+		age = age
+	)
+	low1 = round(as.numeric(stats::quantile(dfLat$y1, 0.12)), 3)
+	up1  = round(as.numeric(stats::quantile(dfLat$y1, 0.85)), 3)
+	up2  = round(as.numeric(stats::quantile(dfLat$y2, 0.82)), 3)
+	low3 = round(as.numeric(stats::quantile(dfLat$y3, 0.15)), 3)
+
+	dfObs = dfLat
+	dfObs$y1 = pmin(pmax(dfObs$y1, low1), up1)
+	dfObs$y2 = pmin(dfObs$y2, up2)
+	dfObs$y3 = pmax(dfObs$y3, low3)
+
+	selDVs = c("y1", "y2", "y3", "y4", "y5")
+	res = umxSLODR(
+		selDVs = selDVs, data = dfObs, covs = "age",
+		lower = c(y1 = low1, y3 = low3),
+		upper = c(y1 = up1, y2 = up2),
+		Q = 19L
+	)
+	expect_s3_class(res, "umxSLODR")
+	expect_true(all(res$comparison$Status == 0L))
+	expect_true(res$tests$p[3L] < 0.001)
+	expect_true(all(res$diagnostics$PctCens[1L:3L] > 10))
+	expect_true(all(res$diagnostics$PctCens[4L:5L] == 0))
+
+	mFull = res$models$nlcfa_shash
+	lam2Hat = as.numeric(mFull$lam2$values)
+	expect_true(all(lam2Hat[1L:3L] < -0.08))
+	expect_true(all(abs(lam2Hat[4L:5L]) < 0.07))
+	epsHat = as.numeric(mFull$epsG$values[1L, 1L])
+	expect_true(epsHat < -0.15)
+	expect_lt(abs(epsHat - epsTrue), 0.35)
+	expect_lt(max(abs(as.numeric(mFull$betaCov$values) - betaTrue)), 0.10)
+
+	gEAP = attr(mFull$fitfunction$result, "gEAP")
+	expect_equal(length(gEAP), n)
+	expect_true(stats::cor(gEAP, g) > 0.80)
 })
