@@ -52,10 +52,12 @@
 #' @param mzData The MZ dataframe.
 #' @param fixCensorThresholds One of `"yes"` (default), `"auto"`, or `"no"`.
 #'  `"yes"`: fix every double-entry pair from `censorCuts` and/or prep attribute `umxDoubleEntry`. `"auto"`: fix only pairs with a finite known cut in `censorCuts` or the prep attribute.  `"no"`: free binary thresholds.
-#' @param censorCuts Optional named numeric vector of known cuts on the **analysis scale**
-#'   (after any scaling). Names may be trait base (`"wt"`), continuous base (`"wt_cont"`),
-#'   or censored base (`"wt_cens"`). When non-`NULL`, fixCensorThresholds must be `"yes"` or `"auto"`;
-#'   only the named pairs are fixed (partial `censorCuts` is allowed).
+#' @param censorCuts Optional named numeric vector (1-sided cuts, e.g. `c(wt = 0)`) or named list
+#'   of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g.
+#'   `list(wt = c(lower = 7, upper = 13))`) on the **analysis scale** (after any scaling). Names may
+#'   be trait base (`"wt"`), continuous base (`"wt_cont"`), or censored base (`"wt_cens"`). When
+#'   non-`NULL`, `fixCensorThresholds` must be `"yes"` or `"auto"`; only the named pairs are fixed
+#'   (partial `censorCuts` is allowed).
 #' @param doubleEntrySuffix Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).
 #' @param type Analysis method one of c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS")
 #' @param data If provided, dzData and mzData are treated as levels of zyg to select() MZ and DZ data sets (default = NULL)
@@ -464,13 +466,14 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 	# Fixed cuts only for named pairs; free tau for other DE pairs
 	fixedCuts = censorMeta$fixedCuts
 	# Optional free-tau starts from prep cuts (even when not fixing)
-	freeTauStarts = numeric(0)
+	freeTauStarts = list()
 	attrList = attr(mzData, "umxDoubleEntry")
 	if (is.null(attrList)) attrList = attr(dzData, "umxDoubleEntry")
 	if (!is.null(attrList$pairs)) {
 		for (p in attrList$pairs) {
-			if (isTRUE(p$fixable) && is.finite(p$cut) && p$cens %in% names(allContByCens)) {
-				freeTauStarts[p$cens] = as.numeric(p$cut)
+			pCuts = if (!is.null(p$cuts) && length(p$cuts) > 0L) as.numeric(p$cuts) else if (!is.null(p$cut) && is.finite(p$cut)) as.numeric(p$cut) else numeric(0)
+			if (isTRUE(p$fixable) && length(pCuts) > 0L && all(is.finite(pCuts)) && p$cens %in% names(allContByCens)) {
+				freeTauStarts[[p$cens]] = pCuts
 			}
 		}
 	}
@@ -487,7 +490,7 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 		freeTauStarts = freeTauStarts
 	)
 	for (censBase in names(fixedCuts)) {
-		message("umx note: fixed double-entry threshold for ", censBase, " at ", fixedCuts[[censBase]], " (means cont=cens; trait variance free).")
+		message("umx note: fixed double-entry threshold for ", censBase, " at ", xmu_de_format_cut(fixedCuts[[censBase]]), " (means cont=cens; trait variance free).")
 	}
 	freeThreshPairs = setdiff(allCensBases, names(fixedCuts))
 	if (length(freeThreshPairs) > 0) {
@@ -556,10 +559,12 @@ umxACE_DE <- function(name = "ACE_DE", selDVs, selCovs = NULL, dzData = NULL, mz
 #' @param mzData The MZ dataframe.
 #' @param fixCensorThresholds One of `"yes"` (default), `"auto"`, or `"no"`.
 #'  `"yes"`: fix every double-entry pair from `censorCuts` and/or prep attribute `umxDoubleEntry`. `"auto"`: fix only pairs with a finite known cut in `censorCuts` or the prep attribute.  `"no"`: free binary thresholds.
-#' @param censorCuts Optional named numeric vector of known cuts on the **analysis scale**
-#'   (after any scaling). Names may be trait base (`"wt"`), continuous base (`"wt_cont"`),
-#'   or censored base (`"wt_cens"`). When non-`NULL`, fixCensorThresholds must be `"yes"` or `"auto"`;
-#'   only the named pairs are fixed (partial `censorCuts` is allowed).
+#' @param censorCuts Optional named numeric vector (1-sided cuts, e.g. `c(wt = 0)`) or named list
+#'   of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g.
+#'   `list(wt = c(lower = 7, upper = 13))`) on the **analysis scale** (after any scaling). Names may
+#'   be trait base (`"wt"`), continuous base (`"wt_cont"`), or censored base (`"wt_cens"`). When
+#'   non-`NULL`, `fixCensorThresholds` must be `"yes"` or `"auto"`; only the named pairs are fixed
+#'   (partial `censorCuts` is allowed).
 #' @param doubleEntrySuffix Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).
 #' @param type Analysis method one of c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS")
 #' @param data If provided, dzData and mzData are treated as levels of zyg to select() MZ and DZ data sets (default = NULL)
@@ -860,13 +865,14 @@ umxCP_DE <- function(name = "CP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 	# Fixed cuts only for named pairs; free tau for other DE pairs
 	fixedCuts = censorMeta$fixedCuts
 	# Optional free-tau starts from prep cuts (even when not fixing)
-	freeTauStarts = numeric(0)
+	freeTauStarts = list()
 	attrList = attr(mzData, "umxDoubleEntry")
 	if (is.null(attrList)) attrList = attr(dzData, "umxDoubleEntry")
 	if (!is.null(attrList$pairs)) {
 		for (p in attrList$pairs) {
-			if (isTRUE(p$fixable) && is.finite(p$cut) && p$cens %in% names(allContByCens)) {
-				freeTauStarts[p$cens] = as.numeric(p$cut)
+			pCuts = if (!is.null(p$cuts) && length(p$cuts) > 0L) as.numeric(p$cuts) else if (!is.null(p$cut) && is.finite(p$cut)) as.numeric(p$cut) else numeric(0)
+			if (isTRUE(p$fixable) && length(pCuts) > 0L && all(is.finite(pCuts)) && p$cens %in% names(allContByCens)) {
+				freeTauStarts[[p$cens]] = pCuts
 			}
 		}
 	}
@@ -883,7 +889,7 @@ umxCP_DE <- function(name = "CP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 		freeTauStarts = freeTauStarts
 	)
 	for (censBase in names(fixedCuts)) {
-		message("umx note: fixed double-entry threshold for ", censBase, " at ", fixedCuts[[censBase]], " (means cont=cens; trait variance free).")
+		message("umx note: fixed double-entry threshold for ", censBase, " at ", xmu_de_format_cut(fixedCuts[[censBase]]), " (means cont=cens; trait variance free).")
 	}
 	freeThreshPairs = setdiff(allCensBases, names(fixedCuts))
 	if (length(freeThreshPairs) > 0) {
@@ -951,10 +957,12 @@ umxCP_DE <- function(name = "CP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 #' @param mzData The MZ dataframe.
 #' @param fixCensorThresholds One of `"yes"` (default), `"auto"`, or `"no"`.
 #'  `"yes"`: fix every double-entry pair from `censorCuts` and/or prep attribute `umxDoubleEntry`. `"auto"`: fix only pairs with a finite known cut in `censorCuts` or the prep attribute.  `"no"`: free binary thresholds.
-#' @param censorCuts Optional named numeric vector of known cuts on the **analysis scale**
-#'   (after any scaling). Names may be trait base (`"wt"`), continuous base (`"wt_cont"`),
-#'   or censored base (`"wt_cens"`). When non-`NULL`, fixCensorThresholds must be `"yes"` or `"auto"`;
-#'   only the named pairs are fixed (partial `censorCuts` is allowed).
+#' @param censorCuts Optional named numeric vector (1-sided cuts, e.g. `c(wt = 0)`) or named list
+#'   of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g.
+#'   `list(wt = c(lower = 7, upper = 13))`) on the **analysis scale** (after any scaling). Names may
+#'   be trait base (`"wt"`), continuous base (`"wt_cont"`), or censored base (`"wt_cens"`). When
+#'   non-`NULL`, `fixCensorThresholds` must be `"yes"` or `"auto"`; only the named pairs are fixed
+#'   (partial `censorCuts` is allowed).
 #' @param doubleEntrySuffix Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).
 #' @param type Analysis method one of c("Auto", "FIML", "cov", "cor", "WLS", "DWLS", "ULS")
 #' @param data If provided, dzData and mzData are treated as levels of zyg to select() MZ and DZ data sets (default = NULL)
@@ -1250,13 +1258,14 @@ umxIP_DE <- function(name = "IP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 	# Fixed cuts only for named pairs; free tau for other DE pairs
 	fixedCuts = censorMeta$fixedCuts
 	# Optional free-tau starts from prep cuts (even when not fixing)
-	freeTauStarts = numeric(0)
+	freeTauStarts = list()
 	attrList = attr(mzData, "umxDoubleEntry")
 	if (is.null(attrList)) attrList = attr(dzData, "umxDoubleEntry")
 	if (!is.null(attrList$pairs)) {
 		for (p in attrList$pairs) {
-			if (isTRUE(p$fixable) && is.finite(p$cut) && p$cens %in% names(allContByCens)) {
-				freeTauStarts[p$cens] = as.numeric(p$cut)
+			pCuts = if (!is.null(p$cuts) && length(p$cuts) > 0L) as.numeric(p$cuts) else if (!is.null(p$cut) && is.finite(p$cut)) as.numeric(p$cut) else numeric(0)
+			if (isTRUE(p$fixable) && length(pCuts) > 0L && all(is.finite(pCuts)) && p$cens %in% names(allContByCens)) {
+				freeTauStarts[[p$cens]] = pCuts
 			}
 		}
 	}
@@ -1273,7 +1282,7 @@ umxIP_DE <- function(name = "IP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 		freeTauStarts = freeTauStarts
 	)
 	for (censBase in names(fixedCuts)) {
-		message("umx note: fixed double-entry threshold for ", censBase, " at ", fixedCuts[[censBase]], " (means cont=cens; trait variance free).")
+		message("umx note: fixed double-entry threshold for ", censBase, " at ", xmu_de_format_cut(fixedCuts[[censBase]]), " (means cont=cens; trait variance free).")
 	}
 	freeThreshPairs = setdiff(allCensBases, names(fixedCuts))
 	if (length(freeThreshPairs) > 0) {
@@ -1321,28 +1330,37 @@ umxIP_DE <- function(name = "IP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 #' On non-censored rows, the function sets the var_cont to the observed value and the var_cens value to NA. On censored rows, the continuous column is set to NA, and the correct value of an ordered factor `c("censored","observed")` is set in var_cens (integer 1). Right-censor `>=cut` flips levels to `c("observed","censored")` so censored = integer 2 (upper tail). `NA` in raw propagates to `NA` in both.
 #'
 #' @details
-#' Double-entry data preparation creates paired continuous (\code{_cont}) and ordinal factor (\code{_cens}) columns for censored traits.
+#' Double-entry data preparation creates paired continuous (`_cont`) and ordinal factor (`_cens`) columns for censored traits.
 #'
 #' To prevent likelihood double-counting during FIML estimation:
 #'
-#' * Non-censored observations (\eqn{x > cut}{x > cut}) retain their numeric continuous score in \code{_cont}, while \code{_cens} is set to \code{NA}.
-#' * Censored observations (\eqn{x \le cut}{x <= cut}) have \code{_cont} set to \code{NA}, while \code{_cens} records the ordinal censored status level.
+#' * Non-censored observations retain their numeric continuous score in `_cont`, while `_cens` is set to `NA`.
+#' * One-sided censored observations have `_cont` set to `NA`, while `_cens` records `"censored"` in a 2-level ordered factor (`c("censored", "observed")` for floor/left censoring, `c("observed", "censored")` for ceiling/right censoring).
+#' * Simultaneous floor-and-ceiling (two-sided) censoring uses the same 2 columns with a 3-level ordered factor `c("low", "mid", "high")`: floor rows get `"low"` (evaluating \eqn{P(Y \le L)}{P(Y <= L)}), ceiling rows get `"high"` (evaluating \eqn{P(Y > U)}{P(Y > U)}), and uncensored rows stay in `_cont` with `_cens = NA` (so `"mid"` has 0 observed entries).
 #'
-#' This ensures each case contributes exactly one mutually exclusive likelihood component (either continuous PDF or ordinal CDF threshold probability).
+#' Row subsetting on the returned `umx_double_entry_data` frame (e.g., `prep[prep$zygosity == "MZFF", ]`)
+#' preserves the `umxDoubleEntry` attribute via `[.umx_double_entry_data`.
 #'
 #' @param data The dataframe to process.
 #' @param cols A named list of variables and their censoring rules. A numeric scalar is left-censoring at that floor;
-#'   length-2 numeric is interval; character comparison (e.g. \code{"<= 0"}, \code{">= 40"}) or a function are also allowed.
-#'   Known finite bounds are stored in attribute \code{umxDoubleEntry} for optional use by [umxACE_DE()] with
-#'   \code{fixCensorThresholds = "auto"} or \code{"yes"}.
+#'   unnamed length-2 numeric is interval censoring (`x >= a & x <= b`); named length-2 numeric
+#'   `c(lower = L, upper = U)` or compound character string `"<= L | >= U"` (or `"< L | > U"`,
+#'   optional `x`, either tail order) specifies simultaneous floor-and-ceiling censoring (`side = "both"`);
+#'   single character comparisons (e.g. `"<= 0"`, `">= 40"`) or a function are also allowed.
+#'   Known finite bounds are stored in attribute `umxDoubleEntry` for optional use by [umxACE_DE()],
+#'   [umxCP_DE()], [umxIP_DE()], [umxRAM_DE()], and [umxNLCFA()] with
+#'   `fixCensorThresholds = "auto"` or `"yes"`.
 #' @param doubleEntrySuffix Suffixes for the continuous and censored columns (default = c("_cont", "_cens")).
 #' @param sep Suffix/separator for twin indices (default = "_T").
 #' @param nSib Number of siblings/twins (default = 2).
-#' @param levels Ordered factor levels for the censored column. \code{NULL} (default) chooses by censor side:
-#'   left/interval/unknown use \code{c("censored", "observed")}; right uses \code{c("observed", "censored")}.
-#'   If supplied, must include the level name \code{"censored"} (assigned by name when censored, never by index alone).
-#' @return The modified dataframe with expanded double-entry pairs and attribute \code{umxDoubleEntry}
-#'   listing per-trait cut, side, and whether the cut is fixable in a model.
+#' @param levels Ordered factor levels for the censored column. `NULL` (default) chooses by censor side:
+#'   left/interval/unknown use `c("censored", "observed")`; right uses `c("observed", "censored")`;
+#'   two-sided (`side = "both"`) uses `c("low", "mid", "high")`.
+#'   If supplied for one-sided rules, must include the level name `"censored"`. If supplied for
+#'   two-sided rules, must be 3 distinct level names (ordered floor, middle, ceiling).
+#' @return The modified dataframe of class `c("umx_double_entry_data", "data.frame")` with expanded
+#'   double-entry pairs and attribute `umxDoubleEntry` listing per-trait `cut`, `cuts`, `side`,
+#'   and whether the cut(s) are fixable in a model.
 #' @export
 #' @family Twin Modeling Functions
 #' @seealso - [umxACE_DE()], [umxCP_DE()], [umxIP_DE()], [umxRAM_DE()], [plot()], [umxSummary()], [umxModify()], [umxCompare()]
@@ -1351,7 +1369,12 @@ umxIP_DE <- function(name = "IP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 #' data(twinData)
 #' prep = umx_make_double_entry_data(twinData, cols = list(wt = 0), sep = "")
 #' # attr(prep, "umxDoubleEntry")$pairs[[1]]$cut  # 0
-#' 
+#'
+#' # Two-sided floor + ceiling censoring in 2 columns:
+#' prepBoth = umx_make_double_entry_data(
+#' 	twinData, cols = list(wt = c(lower = 50, upper = 80)), sep = ""
+#' )
+#'
 #' # Then
 #' selDVs = c("ht", "wt_cont", "wt_cens")
 #' # Known LOD
@@ -1379,15 +1402,21 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 		side = parsed$side
 
 		if (is.null(userLevels)) {
-			if (identical(side, "right")) {
+			if (identical(side, "both")) {
+				levelVec = c("low", "mid", "high")
+			} else if (identical(side, "right")) {
 				levelVec = c("observed", "censored")
 			} else {
 				# left, interval, unknown: censored as lower category for left-censor Tobit
 				levelVec = c("censored", "observed")
 			}
 		} else {
-			levelVec = userLevels
-			if (!("censored" %in% levelVec)) {
+			levelVec = as.character(userLevels)
+			if (identical(side, "both")) {
+				if (length(levelVec) != 3L || anyNA(levelVec) || any(!nzchar(levelVec)) || length(unique(levelVec)) != 3L) {
+					stop("Polite note: two-sided censoring requires 3 distinct level names, e.g. c(\"low\", \"mid\", \"high\") (got: ", paste(levelVec, collapse = ", "), ").")
+				}
+			} else if (!("censored" %in% levelVec)) {
 				stop("Polite note: levels must include the name \"censored\" (got: ", paste(levelVec, collapse = ", "), ").")
 			}
 		}
@@ -1417,27 +1446,6 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 			sSuffix = suffixes[idx]
 			
 			x = data[[colName]]
-			cens = rep(FALSE, length(x))
-			
-			if (is.function(rule)) {
-				cens = rule(x)
-			} else if (is.numeric(rule)) {
-				if (length(rule) == 1) {
-					cens = (!is.na(x) & (x <= rule))
-				} else if (length(rule) == 2) {
-					cens = (!is.na(x) & (x >= rule[1] & x <= rule[2]))
-				}
-			} else if (is.character(rule)) {
-				cleanRule = trimws(rule)
-				if (grepl("\\bx\\b", cleanRule)) {
-					cens = eval(parse(text = cleanRule))
-				} else {
-					cens = eval(parse(text = paste0("x ", cleanRule)))
-				}
-			}
-			
-			# Ensure NA values are preserved
-			cens[is.na(x)] = NA
 			
 			# Generate continuous and censored column names
 			if (sSuffix == "") {
@@ -1448,13 +1456,49 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 				contCol = paste0(varName, doubleEntrySuffix[1], sSuffix)
 				censCol = paste0(varName, doubleEntrySuffix[2], sSuffix)
 			}
-			
-			# Create continuous column (NA if censored or missing)
-			data[[contCol]] = ifelse(is.na(cens) | cens, NA_real_, x)
-			
-			# Censored column: assign censored state by level name (not levels[2])
-			censFactor = ifelse(is.na(cens) | !cens, NA_character_, "censored")
-			data[[censCol]] = factor(censFactor, levels = levelVec, ordered = TRUE)
+
+			if (identical(side, "both")) {
+				lowCut = parsed$cuts[["lower"]]
+				upCut  = parsed$cuts[["upper"]]
+				lowMask = if (identical(parsed$lowerOp, "<")) (!is.na(x) & (x < lowCut)) else (!is.na(x) & (x <= lowCut))
+				highMask = if (identical(parsed$upperOp, ">")) (!is.na(x) & (x > upCut)) else (!is.na(x) & (x >= upCut))
+				censMask = lowMask | highMask
+
+				data[[contCol]] = ifelse(is.na(x) | censMask, NA_real_, x)
+				censFactor = rep(NA_character_, length(x))
+				censFactor[lowMask] = levelVec[1L]
+				censFactor[highMask] = levelVec[3L]
+				data[[censCol]] = factor(censFactor, levels = levelVec, ordered = TRUE)
+			} else {
+				cens = rep(FALSE, length(x))
+				
+				if (is.function(rule)) {
+					cens = rule(x)
+				} else if (is.numeric(rule)) {
+					if (length(rule) == 1) {
+						cens = (!is.na(x) & (x <= rule))
+					} else if (length(rule) == 2) {
+						cens = (!is.na(x) & (x >= rule[1] & x <= rule[2]))
+					}
+				} else if (is.character(rule)) {
+					cleanRule = trimws(rule)
+					if (grepl("\\bx\\b", cleanRule)) {
+						cens = eval(parse(text = cleanRule))
+					} else {
+						cens = eval(parse(text = paste0("x ", cleanRule)))
+					}
+				}
+				
+				# Ensure NA values are preserved
+				cens[is.na(x)] = NA
+				
+				# Create continuous column (NA if censored or missing)
+				data[[contCol]] = ifelse(is.na(cens) | cens, NA_real_, x)
+				
+				# Censored column: assign censored state by level name (not levels[2])
+				censFactor = ifelse(is.na(cens) | !cens, NA_character_, "censored")
+				data[[censCol]] = factor(censFactor, levels = levelVec, ordered = TRUE)
+			}
 		}
 
 		pairMeta[[length(pairMeta) + 1]] = list(
@@ -1462,6 +1506,7 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 			cont = paste0(varName, doubleEntrySuffix[1]),
 			cens = paste0(varName, doubleEntrySuffix[2]),
 			cut = parsed$cut,
+			cuts = parsed$cuts,
 			side = parsed$side,
 			ruleRepr = parsed$ruleRepr,
 			fixable = parsed$fixable
@@ -1479,13 +1524,30 @@ umx_make_double_entry_data <- function(data, cols = NULL, doubleEntrySuffix = c(
 	return(data)
 }
 
-#' Parse a double-entry censoring rule into cut, side, and fixable flag
+#' Format one- or two-sided censoring cut values for messages
 #'
-#' Character cuts use a strict regex grammar (no \code{eval}). Indicator evaluation for
+#' @param cutVec Numeric vector of length 1 or 2.
+#' @return Character scalar such as `"0"` or `"[7, 13]"`.
+#' @keywords internal
+xmu_de_format_cut <- function(cutVec) {
+	cutVec = as.numeric(cutVec)
+	if (length(cutVec) == 0L || all(!is.finite(cutVec))) {
+		return("NA")
+	}
+	if (length(cutVec) == 1L) {
+		return(as.character(cutVec[1L]))
+	}
+	paste0("[", paste(cutVec, collapse = ", "), "]")
+}
+
+#' Parse a double-entry censoring rule into cut(s), side, and fixable flag
+#'
+#' Character cuts use a strict regex grammar (no `eval`). Indicator evaluation for
 #' arbitrary expressions remains in [umx_make_double_entry_data()].
 #'
-#' @param rule Numeric scalar/length-2, character comparison, or function.
-#' @return list with \code{side}, \code{cut}, \code{fixable}, \code{ruleRepr}.
+#' @param rule Numeric scalar/length-2 (unnamed interval or named `c(lower = L, upper = U)`),
+#'   character comparison (one-sided or two-sided `"<= L | >= U"`), or function.
+#' @return list with `side`, `cut`, `cuts`, `fixable`, `ruleRepr` (plus `lowerOp`/`upperOp` when `side == "both"`).
 #' @family xmu internal not for end user
 xmu_de_parse_censor_rule <- function(rule) {
 	ruleRepr = if (is.function(rule)) {
@@ -1496,44 +1558,105 @@ xmu_de_parse_censor_rule <- function(rule) {
 		paste(deparse(rule, width.cutoff = 500L), collapse = " ")
 	}
 
-	if (is.function(rule)) {
-		return(list(side = "unknown", cut = NA_real_, fixable = FALSE, ruleRepr = ruleRepr))
-	}
-	if (is.numeric(rule)) {
-		if (length(rule) == 1L) {
-			cutVal = as.numeric(rule)
-			return(list(side = "left", cut = cutVal, fixable = is.finite(cutVal), ruleRepr = ruleRepr))
-		}
-		if (length(rule) == 2L) {
-			return(list(side = "interval", cut = NA_real_, fixable = FALSE, ruleRepr = ruleRepr))
-		}
-		return(list(side = "unknown", cut = NA_real_, fixable = FALSE, ruleRepr = ruleRepr))
-	}
-	if (is.character(rule) && length(rule) == 1L) {
-		cleanRule = trimws(rule)
-		# optional x, op, number  OR  number, op, optional x
+	parseOneClause = function(clauseStr) {
+		cl = trimws(clauseStr)
 		reLeft = "^\\s*(x\\s*)?(<=|>=|<|>)\\s*([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\\s*$"
 		reRight = "^\\s*([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\\s*(<=|>=|<|>)\\s*(x)?\\s*$"
-		m1 = regexec(reLeft, cleanRule, perl = TRUE)
-		rm1 = regmatches(cleanRule, m1)[[1]]
+		m1 = regexec(reLeft, cl, perl = TRUE)
+		rm1 = regmatches(cl, m1)[[1]]
 		if (length(rm1) >= 4L) {
 			op = rm1[3]
 			num = as.numeric(rm1[4])
 			side = if (op %in% c("<", "<=")) "left" else "right"
-			return(list(side = side, cut = num, fixable = is.finite(num), ruleRepr = ruleRepr))
+			return(list(side = side, op = op, cut = num, fixable = is.finite(num)))
 		}
-		m2 = regexec(reRight, cleanRule, perl = TRUE)
-		rm2 = regmatches(cleanRule, m2)[[1]]
+		m2 = regexec(reRight, cl, perl = TRUE)
+		rm2 = regmatches(cl, m2)[[1]]
 		if (length(rm2) >= 3L) {
 			num = as.numeric(rm2[2])
-			op = rm2[3]
+			opRaw = rm2[3]
 			# "0 >= x" means x <= 0 (left); "0 <= x" means x >= 0 (right)
-			side = if (op %in% c(">", ">=")) "left" else "right"
-			return(list(side = side, cut = num, fixable = is.finite(num), ruleRepr = ruleRepr))
+			if (identical(opRaw, ">=")) {
+				return(list(side = "left", op = "<=", cut = num, fixable = is.finite(num)))
+			} else if (identical(opRaw, ">")) {
+				return(list(side = "left", op = "<", cut = num, fixable = is.finite(num)))
+			} else if (identical(opRaw, "<=")) {
+				return(list(side = "right", op = ">=", cut = num, fixable = is.finite(num)))
+			} else if (identical(opRaw, "<")) {
+				return(list(side = "right", op = ">", cut = num, fixable = is.finite(num)))
+			}
 		}
-		return(list(side = "unknown", cut = NA_real_, fixable = FALSE, ruleRepr = ruleRepr))
+		NULL
 	}
-	return(list(side = "unknown", cut = NA_real_, fixable = FALSE, ruleRepr = ruleRepr))
+
+	if (is.function(rule)) {
+		return(list(side = "unknown", cut = NA_real_, cuts = numeric(0), fixable = FALSE, ruleRepr = ruleRepr))
+	}
+	if (is.numeric(rule)) {
+		if (length(rule) == 1L) {
+			cutVal = as.numeric(rule)
+			return(list(side = "left", cut = cutVal, cuts = if (is.finite(cutVal)) cutVal else numeric(0), fixable = is.finite(cutVal), ruleRepr = ruleRepr))
+		}
+		if (length(rule) == 2L) {
+			rNames = names(rule)
+			if (!is.null(rNames) && setequal(rNames, c("lower", "upper"))) {
+				lowVal = as.numeric(rule[["lower"]])
+				upVal = as.numeric(rule[["upper"]])
+				if (!is.finite(lowVal) || !is.finite(upVal) || !(lowVal < upVal)) {
+					stop("Polite note: two-sided censoring rule c(lower = ..., upper = ...) requires finite lower < upper (got lower = ", lowVal, ", upper = ", upVal, ").")
+				}
+				return(list(
+					side = "both",
+					cut = NA_real_,
+					cuts = c(lower = lowVal, upper = upVal),
+					lowerOp = "<=",
+					upperOp = ">=",
+					fixable = TRUE,
+					ruleRepr = ruleRepr
+				))
+			}
+			return(list(side = "interval", cut = NA_real_, cuts = numeric(0), fixable = FALSE, ruleRepr = ruleRepr))
+		}
+		return(list(side = "unknown", cut = NA_real_, cuts = numeric(0), fixable = FALSE, ruleRepr = ruleRepr))
+	}
+	if (is.character(rule) && length(rule) == 1L) {
+		cleanRule = trimws(rule)
+		if (grepl("|", cleanRule, fixed = TRUE) && !grepl("||", cleanRule, fixed = TRUE)) {
+			parts = strsplit(cleanRule, "\\|")[[1L]]
+			if (length(parts) == 2L) {
+				p1 = parseOneClause(parts[1L])
+				p2 = parseOneClause(parts[2L])
+				if (!is.null(p1) && !is.null(p2) && setequal(c(p1$side, p2$side), c("left", "right"))) {
+					lowClause = if (identical(p1$side, "left")) p1 else p2
+					upClause  = if (identical(p1$side, "right")) p1 else p2
+					if (!is.finite(lowClause$cut) || !is.finite(upClause$cut) || !(lowClause$cut < upClause$cut)) {
+						stop("Polite note: two-sided censoring rule '", cleanRule, "' requires finite lower < upper (got lower = ", lowClause$cut, ", upper = ", upClause$cut, ").")
+					}
+					return(list(
+						side = "both",
+						cut = NA_real_,
+						cuts = c(lower = lowClause$cut, upper = upClause$cut),
+						lowerOp = lowClause$op,
+						upperOp = upClause$op,
+						fixable = TRUE,
+						ruleRepr = ruleRepr
+					))
+				}
+			}
+		}
+		one = parseOneClause(cleanRule)
+		if (!is.null(one)) {
+			return(list(
+				side = one$side,
+				cut = one$cut,
+				cuts = if (is.finite(one$cut)) one$cut else numeric(0),
+				fixable = one$fixable,
+				ruleRepr = ruleRepr
+			))
+		}
+		return(list(side = "unknown", cut = NA_real_, cuts = numeric(0), fixable = FALSE, ruleRepr = ruleRepr))
+	}
+	return(list(side = "unknown", cut = NA_real_, cuts = numeric(0), fixable = FALSE, ruleRepr = ruleRepr))
 }
 
 #' Resolve which double-entry pairs get fixed censor thresholds
@@ -1549,7 +1672,7 @@ xmu_de_parse_censor_rule <- function(rule) {
 #' @return list with \code{fixedCuts} (named by cens base), \code{contByCens}, \code{sideByCens}.
 #' @family xmu internal not for end user
 xmu_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensorThresholds, censorCuts = NULL, doubleEntrySuffix = c("_cont", "_cens")) {
-	fixedCuts = numeric(0)
+	fixedCutsList = list()
 	contByCens = character(0)
 	sideByCens = character(0)
 
@@ -1557,7 +1680,7 @@ xmu_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensor
 		stop("Polite note: censorCuts is set but fixCensorThresholds = \"no\". Set fixCensorThresholds to \"yes\" or \"auto\", or omit censorCuts.")
 	}
 	if (identical(fixCensorThresholds, "no") && is.null(censorCuts)) {
-		return(list(fixedCuts = fixedCuts, contByCens = contByCens, sideByCens = sideByCens))
+		return(list(fixedCuts = numeric(0), contByCens = contByCens, sideByCens = sideByCens))
 	}
 
 	# Map each DE pair
@@ -1595,24 +1718,60 @@ xmu_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensor
 		return(NA_character_)
 	}
 
+	finalizeCuts = function(cutsList) {
+		if (length(cutsList) == 0L) {
+			return(numeric(0))
+		}
+		allLenOne = TRUE
+		for (k in seq_along(cutsList)) {
+			if (length(cutsList[[k]]) != 1L) {
+				allLenOne = FALSE
+				break
+			}
+		}
+		if (allLenOne) {
+			outVec = numeric(length(cutsList))
+			names(outVec) = names(cutsList)
+			for (k in seq_along(cutsList)) {
+				outVec[k] = as.numeric(cutsList[[k]][1L])
+			}
+			return(outVec)
+		}
+		cutsList
+	}
+
 	if (!is.null(censorCuts)) {
 		if (is.null(names(censorCuts)) || any(names(censorCuts) == "")) {
-			stop("Polite note: censorCuts must be a named numeric vector (e.g. c(wt = 0)).")
+			stop("Polite note: censorCuts must be a named numeric vector (e.g. c(wt = 0)) or named list (e.g. list(wt = c(lower = 7, upper = 13))).")
 		}
 		for (nm in names(censorCuts)) {
-			cutVal = as.numeric(censorCuts[[nm]])
-			if (!is.finite(cutVal)) {
-				stop("Polite note: censorCuts[\"", nm, "\"] must be a finite number.")
+			rawCut = censorCuts[[nm]]
+			if (!is.numeric(rawCut) || !(length(rawCut) %in% c(1L, 2L)) || any(!is.finite(rawCut))) {
+				stop("Polite note: censorCuts[\"", nm, "\"] must be 1 or 2 finite numeric values.")
+			}
+			if (length(rawCut) == 2L) {
+				rNames = names(rawCut)
+				if (!is.null(rNames) && setequal(rNames, c("lower", "upper"))) {
+					cutVal = c(lower = as.numeric(rawCut[["lower"]]), upper = as.numeric(rawCut[["upper"]]))
+				} else {
+					cutVal = c(lower = as.numeric(rawCut[1L]), upper = as.numeric(rawCut[2L]))
+				}
+				if (!(cutVal[1L] < cutVal[2L])) {
+					stop("Polite note: two-sided censorCuts[\"", nm, "\"] must satisfy lower < upper.")
+				}
+			} else {
+				cutVal = as.numeric(rawCut[1L])
 			}
 			censBase = resolveCutName(nm)
 			if (is.na(censBase)) {
 				warning("umx note: censorCuts name \"", nm, "\" matches no double-entry pair in selDVs; ignored.", call. = FALSE)
 				next
 			}
-			fixedCuts[censBase] = cutVal
+			fixedCutsList[[censBase]] = cutVal
 			p = attrByCens[[censBase]]
-			sideByCens[censBase] = if (!is.null(p$side)) p$side else "left"
+			sideByCens[censBase] = if (length(cutVal) == 2L) "both" else if (!is.null(p$side)) p$side else "left"
 		}
+		fixedCuts = finalizeCuts(fixedCutsList)
 		# Partial censorCuts: only named pairs fixed; do not require remaining pairs
 		return(list(fixedCuts = fixedCuts, contByCens = contByCens[names(fixedCuts)], sideByCens = sideByCens))
 	}
@@ -1627,8 +1786,12 @@ xmu_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensor
 			}
 			next
 		}
-		if (isTRUE(p$fixable) && is.finite(p$cut)) {
-			fixedCuts[censBase] = as.numeric(p$cut)
+		pCuts = if (!is.null(p$cuts) && length(p$cuts) > 0L) as.numeric(p$cuts) else if (!is.null(p$cut) && is.finite(p$cut)) as.numeric(p$cut) else numeric(0)
+		if (isTRUE(p$fixable) && length(pCuts) > 0L && all(is.finite(pCuts))) {
+			if (length(pCuts) == 2L && !is.null(names(p$cuts)) && setequal(names(p$cuts), c("lower", "upper"))) {
+				pCuts = c(lower = as.numeric(p$cuts[["lower"]]), upper = as.numeric(p$cuts[["upper"]]))
+			}
+			fixedCutsList[[censBase]] = pCuts
 			sideByCens[censBase] = p$side
 		} else if (identical(fixCensorThresholds, "yes")) {
 			missingFixable = c(missingFixable, censBase)
@@ -1637,6 +1800,7 @@ xmu_de_parse_censor_meta <- function(mzData, dzData, doubleEntryPairs, fixCensor
 	if (length(missingFixable) > 0) {
 		stop("Polite note: fixCensorThresholds = \"yes\" but no finite cut for: ", paste(missingFixable, collapse = ", "), ". Provide censorCuts or prep with umx_make_double_entry_data() using a known numeric bound.")
 	}
+	fixedCuts = finalizeCuts(fixedCutsList)
 	list(fixedCuts = fixedCuts, contByCens = contByCens[names(fixedCuts)], sideByCens = sideByCens)
 }
 
@@ -1674,41 +1838,140 @@ xmu_de_apply_censor_thresholds <- function(model, fixedCuts, contByCens, selDVs,
 	vtotIdxToRelease = integer(0)
 	pairsToMeanEquate = if (isTRUE(equateMeansForAllPairs)) names(contByCens) else names(fixedCuts)
 
-	# 1) Thresholds: fix at known cut, or set free-tau start in data units (not 0.1)
-	#    Free tau at 0.1 with mean ~170 is infeasible and kills multi-DE optim.
+	# 1) Thresholds: fix at known cut(s), or set free-tau start(s) in data units (not 0.1)
+	#    Handles both 1-sided (2-level) and 2-sided (3-level) _cens columns.
 	for (censBase in names(contByCens)) {
+		dev = model$top$deviations_for_thresh
 		devCols = colnames(dev$labels)
 		matchCols = devCols[devCols == censBase | startsWith(devCols, paste0(censBase, sep)) | grepl(paste0("^", censBase, "[0-9]+$"), devCols)]
 		if (length(matchCols) < 1) {
 			stop("Polite note: could not find threshold columns for \"", censBase, "\" in deviations_for_thresh.")
 		}
-		labs = unique(na.omit(as.character(dev$labels[1, matchCols])))
-		if (length(labs) != 1L) {
-			stop("Polite note: expected one twin-equated threshold label for ", censBase, "; got: ", paste(labs, collapse = ", "))
-		}
-		if (censBase %in% names(fixedCuts)) {
-			model = omxSetParameters(model, labels = labs, free = FALSE, values = as.numeric(fixedCuts[[censBase]]))
-		} else {
-			# Free threshold in data units: start at prep cut if known, else continuous mean (never 0.1)
-			startTau = NA_real_
-			if (!is.null(freeTauStarts) && censBase %in% names(freeTauStarts) && is.finite(freeTauStarts[[censBase]])) {
-				startTau = as.numeric(freeTauStarts[[censBase]])
-			}
-			if (!is.finite(startTau)) {
-				contBase = contByCens[[censBase]]
-				em = model$top$expMean
-				meanCols = colnames(em$values)
-				for (s in 1:nSib) {
-					contCol = paste0(contBase, sep, s)
-					if (!(contCol %in% meanCols)) contCol = paste0(contBase, s)
-					if (contCol %in% meanCols) {
-						startTau = as.numeric(em$values[1, contCol])
-						break
-					}
+		# Determine threshold count from observed factor levels (fallback to non-NA label rows)
+		nThreshPair = NA_integer_
+		for (grpName in c("MZ", "DZ")) {
+			if (!is.null(model[[grpName]]) && !is.null(model[[grpName]]$data) && !is.null(model[[grpName]]$data$observed)) {
+				obsDf = model[[grpName]]$data$observed
+				if (matchCols[1L] %in% colnames(obsDf) && is.factor(obsDf[[matchCols[1L]]])) {
+					nThreshPair = as.integer(nlevels(obsDf[[matchCols[1L]]]) - 1L)
+					break
 				}
 			}
-			if (!is.finite(startTau)) startTau = 0
-			model = omxSetParameters(model, labels = labs, free = TRUE, values = startTau)
+		}
+		if (is.na(nThreshPair) || nThreshPair < 1L) {
+			nThreshPair = as.integer(sum(!is.na(dev$labels[, matchCols[1L]])))
+		}
+		if (!(nThreshPair %in% c(1L, 2L))) {
+			stop("Polite note: double-entry column '", censBase, "' must have 2 or 3 ordered levels (got ", nThreshPair + 1L, ").")
+		}
+		if (nThreshPair > nrow(dev$values)) {
+			stop("Polite note: deviations_for_thresh has fewer rows than needed for '", censBase, "'.")
+		}
+		labs1 = unique(na.omit(as.character(dev$labels[1L, matchCols])))
+		if (length(labs1) != 1L) {
+			stop("Polite note: expected one twin-equated threshold label for ", censBase, "; got: ", paste(labs1, collapse = ", "))
+		}
+		if (censBase %in% names(fixedCuts)) {
+			cutVec = as.numeric(fixedCuts[[censBase]])
+			if (length(cutVec) != nThreshPair || any(!is.finite(cutVec))) {
+				stop("Polite note: fixed cut count for '", censBase, "' (", length(cutVec), ") does not match its threshold count (", nThreshPair, ").")
+			}
+			if (nThreshPair == 1L) {
+				dev$free[1L, matchCols] = FALSE
+				dev$values[1L, matchCols] = cutVec[1L]
+				dev$lbound[1L, matchCols] = NA_real_
+				dev$ubound[1L, matchCols] = NA_real_
+			} else {
+				if (!(cutVec[1L] < cutVec[2L])) {
+					stop("Polite note: two-sided fixed cuts for '", censBase, "' must satisfy lower < upper.")
+				}
+				dev$free[1L, matchCols] = FALSE
+				dev$values[1L, matchCols] = cutVec[1L]
+				dev$lbound[1L, matchCols] = NA_real_
+				dev$ubound[1L, matchCols] = NA_real_
+				dev$free[2L, matchCols] = FALSE
+				dev$values[2L, matchCols] = cutVec[2L] - cutVec[1L]
+				dev$lbound[2L, matchCols] = NA_real_
+				dev$ubound[2L, matchCols] = NA_real_
+			}
+			model$top$deviations_for_thresh = dev
+		} else {
+			# Free threshold(s) in data units: start at prep cut(s) if known, else continuous partner data scale
+			contBase = contByCens[[censBase]]
+			contMean = NA_real_
+			em = model$top$expMean
+			meanCols = colnames(em$values)
+			for (s in 1:nSib) {
+				contCol = paste0(contBase, sep, s)
+				if (!(contCol %in% meanCols)) contCol = paste0(contBase, s)
+				if (contCol %in% meanCols) {
+					contMean = as.numeric(em$values[1L, contCol])
+					break
+				}
+			}
+			if (!is.finite(contMean)) contMean = 0
+
+			if (nThreshPair == 1L) {
+				startTau = NA_real_
+				if (!is.null(freeTauStarts) && (censBase %in% names(freeTauStarts))) {
+					sVec = as.numeric(freeTauStarts[[censBase]])
+					if (length(sVec) >= 1L && is.finite(sVec[1L])) {
+						startTau = sVec[1L]
+					}
+				}
+				if (!is.finite(startTau)) startTau = contMean
+				dev$free[1L, matchCols] = TRUE
+				dev$values[1L, matchCols] = startTau
+				dev$lbound[1L, matchCols] = NA_real_
+				dev$ubound[1L, matchCols] = NA_real_
+			} else {
+				startL = NA_real_
+				startU = NA_real_
+				if (!is.null(freeTauStarts) && (censBase %in% names(freeTauStarts))) {
+					sVec = as.numeric(freeTauStarts[[censBase]])
+					if (length(sVec) == 2L && all(is.finite(sVec)) && sVec[1L] < sVec[2L]) {
+						startL = sVec[1L]
+						startU = sVec[2L]
+					}
+				}
+				if (!is.finite(startL) || !is.finite(startU)) {
+					contVals = numeric(0)
+					for (grpName in c("MZ", "DZ")) {
+						if (!is.null(model[[grpName]]) && !is.null(model[[grpName]]$data) && !is.null(model[[grpName]]$data$observed)) {
+							obsDf = model[[grpName]]$data$observed
+							for (s in 1:nSib) {
+								cCol = paste0(contBase, sep, s)
+								if (!(cCol %in% colnames(obsDf))) cCol = paste0(contBase, s)
+								if (cCol %in% colnames(obsDf)) {
+									vObs = as.numeric(obsDf[[cCol]])
+									contVals = c(contVals, vObs[is.finite(vObs)])
+								}
+							}
+						}
+					}
+					if (length(contVals) >= 2L && min(contVals) < max(contVals)) {
+						startL = min(contVals)
+						startU = max(contVals)
+					} else {
+						startL = contMean - 1
+						startU = contMean + 1
+					}
+				}
+				# Ensure row 2 has a twin-equated label and override Mehta's fixed free[1:2] = FALSE
+				labs2 = unique(na.omit(as.character(dev$labels[2L, matchCols])))
+				if (length(labs2) != 1L) {
+					dev$labels[2L, matchCols] = paste0(censBase, "_thresh2")
+				}
+				dev$free[1L, matchCols] = TRUE
+				dev$values[1L, matchCols] = startL
+				dev$lbound[1L, matchCols] = NA_real_
+				dev$ubound[1L, matchCols] = NA_real_
+				dev$free[2L, matchCols] = TRUE
+				dev$values[2L, matchCols] = max(startU - startL, 0.1)
+				dev$lbound[2L, matchCols] = 1e-4
+				dev$ubound[2L, matchCols] = NA_real_
+			}
+			model$top$deviations_for_thresh = dev
 		}
 	}
 
@@ -2358,7 +2621,7 @@ umxSummaryACE_DE <- function(model, digits = 2, comparison = NULL, std = TRUE, s
 			for (nm in names(deMeta$fixedCuts)) {
 				contNm = deMeta$contByCens[[nm]]
 				if (is.null(contNm)) contNm = sub("_cens$", "_cont", nm)
-				parts = c(parts, paste0(nm, " @ ", deMeta$fixedCuts[[nm]], " (means equated to ", contNm, "; V free)"))
+				parts = c(parts, paste0(nm, " @ ", xmu_de_format_cut(deMeta$fixedCuts[[nm]]), " (means equated to ", contNm, "; V free)"))
 			}
 			message("Double-entry thresholds fixed: ", paste(parts, collapse = "; "), ".")
 		}
@@ -2597,7 +2860,7 @@ umxSummaryCP_DE <- function(model, digits = 2, std = TRUE, CIs = TRUE, uncertain
 			for (nm in names(deMeta$fixedCuts)) {
 				contNm = deMeta$contByCens[[nm]]
 				if (is.null(contNm)) contNm = sub("_cens$", "_cont", nm)
-				parts = c(parts, paste0(nm, " @ ", deMeta$fixedCuts[[nm]], " (means equated to ", contNm, "; V free)"))
+				parts = c(parts, paste0(nm, " @ ", xmu_de_format_cut(deMeta$fixedCuts[[nm]]), " (means equated to ", contNm, "; V free)"))
 			}
 			message("Double-entry thresholds fixed: ", paste(parts, collapse = "; "), ".")
 		}
@@ -2788,7 +3051,7 @@ umxSummaryIP_DE <- function(model, digits = 2, file = NA, std = TRUE, showRg = F
 		for (nm in names(deMeta$fixedCuts)) {
 			contNm = deMeta$contByCens[[nm]]
 			if (is.null(contNm)) contNm = sub("_cens$", "_cont", nm)
-			parts = c(parts, paste0(nm, " @ ", deMeta$fixedCuts[[nm]], " (means equated to ", contNm, "; V free)"))
+			parts = c(parts, paste0(nm, " @ ", xmu_de_format_cut(deMeta$fixedCuts[[nm]]), " (means equated to ", contNm, "; V free)"))
 		}
 		message("Double-entry thresholds fixed: ", paste(parts, collapse = "; "), ".")
 	}
@@ -2889,8 +3152,8 @@ umxPrint_double_entry_data <- function(x, n = 6, ...) {
                 validMask = !is.na(vCont) | !is.na(vCens)
                 nValid    = sum(validMask)
                 
-                # Censored cases: marked 'censored' in ordinal column
-                nCens = sum(vCens == "censored", na.rm = TRUE)
+                # Censored cases: any non-NA entry in the ordinal column (1-sided "censored" or 2-sided "low"/"high")
+                nCens = sum(!is.na(vCens))
                 pct   = if (nValid > 0) sprintf("%.1f%%", 100 * nCens / nValid) else "0.0%"
                 
                 nCensVec   = c(nCensVec, nCens)
@@ -2898,13 +3161,14 @@ umxPrint_double_entry_data <- function(x, n = 6, ...) {
             }
         }
         
+        cutLabel = if (!is.null(p$cuts) && length(p$cuts) > 0L) xmu_de_format_cut(p$cuts) else ifelse(is.na(p$cut), "NA", as.character(p$cut))
         rows[[length(rows) + 1]] = data.frame(
             Trait            = trait,
             `Continuous Col` = paste(contCols, collapse = ", "),
             `Censored Col`   = paste(censCols, collapse = ", "),
             `Censor Rule`    = p$ruleRepr,
             Side             = p$side,
-            `Cut Value`      = ifelse(is.na(p$cut), "NA", as.character(p$cut)),
+            `Cut Value`      = cutLabel,
             `Fixed Cut?`     = ifelse(p$fixable, "Yes", "No"),
             `N Censored`     = paste(nCensVec, collapse = " / "),
             `% Censored`     = paste(pctCensVec, collapse = " / "),
@@ -2923,3 +3187,24 @@ umxPrint_double_entry_data <- function(x, n = 6, ...) {
 #' @method print umx_double_entry_data
 #' @export
 print.umx_double_entry_data <- umxPrint_double_entry_data
+
+#' Subset a double-entry censored dataset while preserving metadata
+#'
+#' Preserves the `umxDoubleEntry` attribute and `umx_double_entry_data` class
+#' across row and column subsetting (e.g., `prep[prep$zygosity == "MZFF", ]`)
+#' whenever the result is a `data.frame`.
+#'
+#' @param x A `umx_double_entry_data` data frame from [umx_make_double_entry_data()].
+#' @param ... Arguments passed to [base::Extract].
+#' @return Subsetted object, retaining `umxDoubleEntry` metadata if a `data.frame`.
+#' @exportS3Method base::"[" umx_double_entry_data
+#' @seealso [umx_make_double_entry_data()]
+`[.umx_double_entry_data` <- function(x, ...) {
+	meta = attr(x, "umxDoubleEntry")
+	out = NextMethod("[")
+	if (is.data.frame(out) && !is.null(meta)) {
+		attr(out, "umxDoubleEntry") = meta
+		class(out) = unique(c("umx_double_entry_data", class(out)))
+	}
+	out
+}

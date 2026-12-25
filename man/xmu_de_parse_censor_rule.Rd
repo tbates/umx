@@ -2,15 +2,16 @@
 % Please edit documentation in R/double_entry.R
 \name{xmu_de_parse_censor_rule}
 \alias{xmu_de_parse_censor_rule}
-\title{Parse a double-entry censoring rule into cut, side, and fixable flag}
+\title{Parse a double-entry censoring rule into cut(s), side, and fixable flag}
 \usage{
 xmu_de_parse_censor_rule(rule)
 }
 \arguments{
-\item{rule}{Numeric scalar/length-2, character comparison, or function.}
+\item{rule}{Numeric scalar/length-2 (unnamed interval or named \code{c(lower = L, upper = U)}),
+character comparison (one-sided or two-sided \code{"<= L | >= U"}), or function.}
 }
 \value{
-list with \code{side}, \code{cut}, \code{fixable}, \code{ruleRepr}.
+list with \code{side}, \code{cut}, \code{cuts}, \code{fixable}, \code{ruleRepr} (plus \code{lowerOp}/\code{upperOp} when \code{side == "both"}).
 }
 \description{
 Character cuts use a strict regex grammar (no \code{eval}). Indicator evaluation for
@@ -89,9 +90,12 @@ Other xmu internal not for end user:
 \code{\link[=xmu_mxData_summary]{xmu_mxData_summary()}},
 \code{\link[=xmu_mxRefModels]{xmu_mxRefModels()}},
 \code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
+\code{\link[=xmu_nlcfa_copy_starts]{xmu_nlcfa_copy_starts()}},
 \code{\link[=xmu_nlcfa_diagnostics]{xmu_nlcfa_diagnostics()}},
 \code{\link[=xmu_nlcfa_gh_quadrature]{xmu_nlcfa_gh_quadrature()}},
 \code{\link[=xmu_nlcfa_latent_moments]{xmu_nlcfa_latent_moments()}},
+\code{\link[=xmu_nlcfa_pick_better]{xmu_nlcfa_pick_better()}},
+\code{\link[=xmu_nlcfa_resolve_bounds]{xmu_nlcfa_resolve_bounds()}},
 \code{\link[=xmu_nlcfa_shash_grid]{xmu_nlcfa_shash_grid()}},
 \code{\link[=xmu_nlcfa_start_values]{xmu_nlcfa_start_values()}},
 \code{\link[=xmu_paste_intervals]{xmu_paste_intervals()}},

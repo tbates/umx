@@ -32,7 +32,7 @@
 #' @param DEvars A character vector of base names for double-entry variables (e.g. `c("litres")` creates `litres_cont`/`litres_cens`). Base names only; do not include suffix.
 #' @param doubleEntrySuffix Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).
 #' @param fixCensorThresholds One of `c("yes","auto","no")`. `"yes"` fix every DE pair from `censorCuts`/prep attr; `"auto"` fix only pairs with finite known cut; `"no"` free thresholds.
-#' @param censorCuts Optional named numeric vector of known cuts on analysis scale. Names may be base (`"litres"`), `"_cont"` or `"_cens"` form.
+#' @param censorCuts Optional named numeric vector or named list of known cuts on the analysis scale (length-1 scalar for one-sided censoring, or length-2 `c(lower, upper)` for two-sided censoring). Names may be base (`"litres"`), `"_cont"` or `"_cens"` form.
 #' @param sep Separator used in prep (default `NULL` infers from `attr(data,"umxDoubleEntry")$sep` or `""`).
 #' @param group (optional) Column name to use for a multi-group model (default = NULL). Fixed DE thresholds (known cut) are applied in every group.
 #' @param group.equal In multi-group models, what to equate across groups (default = NULL: all free)
@@ -328,6 +328,9 @@ umxRAM_DE <- function(model = NA, ..., data = NULL, DEvars = NULL, doubleEntrySu
 	} else {
 		myData = xmu_make_mxData(data = data, type = type, manifests = usedManifests, fullCovs = defnNames, verbose = verbose)
 	}
+	if (!is.null(savedDEattr) && !is.null(myData$observed) && is.null(attr(myData$observed, "umxDoubleEntry"))) {
+		attr(myData$observed, "umxDoubleEntry") = savedDEattr
+	}
 	# Topologically sort manifestVars and latentVars
 	all_nodes = c(latentVars, usedManifests)
 	if (length(all_nodes) > 1) {
@@ -425,7 +428,23 @@ umxRAM_DE <- function(model = NA, ..., data = NULL, DEvars = NULL, doubleEntrySu
 	suffix = ifelse(is.null(group), yes = suffix, no = paste0(suffix, "_GROUP"))
 	newModel = xmuLabel(newModel, suffix = suffix)
 	if (setValues){
+		# Avoid polycor::hetcor() warnings on mutually-NA / empty-mid _cens dummy columns during start-value sizing
+		savedObsForStarts = newModel$data$observed
+		if (is.data.frame(savedObsForStarts)) {
+			tmpObs = savedObsForStarts
+			for (b in DEvars) {
+				cc = paste0(b, sCens)
+				nc = paste0(b, sCont)
+				if (cc %in% colnames(tmpObs)) {
+					tmpObs[[cc]] = if (nc %in% colnames(tmpObs)) as.numeric(tmpObs[[nc]]) else rep(0, nrow(tmpObs))
+				}
+			}
+			newModel$data$observed = tmpObs
+		}
 		newModel = xmuValues(newModel, onlyTouchZeros = TRUE)
+		if (is.data.frame(savedObsForStarts)) {
+			newModel$data$observed = savedObsForStarts
+		}
 	}
 
 	if (any(umx_is_ordered(myData$observed))){
@@ -474,6 +493,9 @@ umxRAM_DE <- function(model = NA, ..., data = NULL, DEvars = NULL, doubleEntrySu
 				myData = xmu_make_mxData(data = thisSubset, type = type, manifests = c(usedManifests, defnNames), verbose = FALSE)
 			} else {
 				myData = xmu_make_mxData(data= thisSubset, type = type, verbose = FALSE)
+			}
+			if (!is.null(savedDEattr) && !is.null(myData$observed) && is.null(attr(myData$observed, "umxDoubleEntry"))) {
+				attr(myData$observed, "umxDoubleEntry") = savedDEattr
 			}
 			thisModel = mxModel(newModel, myData, name= paste0(name, "_", thisLevelOfGroup))
 			if (!is.null(group.equal)){
@@ -538,14 +560,14 @@ xmu_ram_de_parse_censor_meta <- function(data, DEvars, doubleEntrySuffix = c("_c
 	fixCensorThresholds = match.arg(fixCensorThresholds)
 	sCont = doubleEntrySuffix[1]
 	sCens = doubleEntrySuffix[2]
-	fixedCuts = numeric(0)
+	fixedCutsList = list()
 	contByCens = character(0)
 	sideByCens = character(0)
 	if (!is.null(censorCuts) && identical(fixCensorThresholds, "no")) {
 		stop("Polite note: censorCuts is set but fixCensorThresholds = \"no\". Set fixCensorThresholds to \"yes\" or \"auto\", or omit censorCuts.")
 	}
 	if (identical(fixCensorThresholds, "no") && is.null(censorCuts)) {
-		return(list(fixedCuts = fixedCuts, contByCens = contByCens, sideByCens = sideByCens))
+		return(list(fixedCuts = numeric(0), contByCens = contByCens, sideByCens = sideByCens))
 	}
 	# Build contByCens for all DEvars
 	for (b in DEvars) {
@@ -570,23 +592,48 @@ xmu_ram_de_parse_censor_meta <- function(data, DEvars, doubleEntrySuffix = c("_c
 		}
 		return(NA_character_)
 	}
+	packFixedCuts = function(fcList) {
+		if (length(fcList) == 0L) {
+			return(numeric(0))
+		}
+		if (all(vapply(fcList, length, integer(1L)) == 1L)) {
+			return(vapply(fcList, as.numeric, numeric(1L)))
+		}
+		fcList
+	}
 	if (!is.null(censorCuts)) {
 		if (is.null(names(censorCuts)) || any(names(censorCuts) == "")) {
-			stop("Polite note: censorCuts must be a named numeric vector (e.g. c(litres = 0)).")
+			stop("Polite note: censorCuts must be a named numeric vector or named list (e.g. c(litres = 0) or list(litres = c(lower = 1, upper = 5))).")
 		}
 		for (nm in names(censorCuts)) {
-			cutVal = as.numeric(censorCuts[[nm]])
-			if (!is.finite(cutVal)) stop("Polite note: censorCuts[\"", nm, "\"] must be a finite number.")
+			rawCut = censorCuts[[nm]]
+			if (!is.numeric(rawCut) || !(length(rawCut) %in% c(1L, 2L)) || any(!is.finite(rawCut))) {
+				stop("Polite note: censorCuts[\"", nm, "\"] must be a finite numeric scalar or length-2 c(lower, upper) vector.")
+			}
+			if (length(rawCut) == 2L) {
+				cutNms = names(rawCut)
+				if (!is.null(cutNms) && setequal(cutNms, c("lower", "upper"))) {
+					cutVal = c(lower = as.numeric(rawCut[["lower"]]), upper = as.numeric(rawCut[["upper"]]))
+				} else {
+					cutVal = as.numeric(rawCut)
+				}
+				if (cutVal[1L] >= cutVal[2L]) {
+					stop("Polite note: two-sided censorCuts[\"", nm, "\"] requires lower < upper (got ", cutVal[1L], ", ", cutVal[2L], ").")
+				}
+			} else {
+				cutVal = as.numeric(rawCut)
+			}
 			cens = resolveCutName(nm)
 			if (is.na(cens)) {
 				warning("umx note: censorCuts name \"", nm, "\" matches no DE pair; ignored.", call. = FALSE)
 				next
 			}
-			fixedCuts[cens] = cutVal
+			fixedCutsList[[cens]] = cutVal
 			p = attrByCens[[cens]]
-			sideByCens[cens] = if (!is.null(p$side)) p$side else "left"
+			sideByCens[cens] = if (length(cutVal) == 2L) "both" else if (!is.null(p$side)) p$side else "left"
 		}
-		return(list(fixedCuts = fixedCuts, contByCens = contByCens[names(fixedCuts)], sideByCens = sideByCens))
+		fixedCuts = packFixedCuts(fixedCutsList)
+		return(list(fixedCuts = fixedCuts, contByCens = contByCens[names(fixedCutsList)], sideByCens = sideByCens))
 	}
 	missingFixable = character(0)
 	for (cens in names(contByCens)) {
@@ -595,8 +642,15 @@ xmu_ram_de_parse_censor_meta <- function(data, DEvars, doubleEntrySuffix = c("_c
 			if (identical(fixCensorThresholds, "yes")) missingFixable = c(missingFixable, cens)
 			next
 		}
-		if (isTRUE(p$fixable) && is.finite(p$cut)) {
-			fixedCuts[cens] = as.numeric(p$cut)
+		pCuts = if (!is.null(p$cuts) && length(p$cuts) > 0L) {
+			if (length(p$cuts) == 2L) c(lower = as.numeric(p$cuts[1L]), upper = as.numeric(p$cuts[2L])) else as.numeric(p$cuts)
+		} else if (!is.null(p$cut) && is.finite(p$cut)) {
+			as.numeric(p$cut)
+		} else {
+			numeric(0)
+		}
+		if (isTRUE(p$fixable) && (length(pCuts) %in% c(1L, 2L)) && all(is.finite(pCuts))) {
+			fixedCutsList[[cens]] = pCuts
 			sideByCens[cens] = p$side
 		} else if (identical(fixCensorThresholds, "yes")) {
 			missingFixable = c(missingFixable, cens)
@@ -605,7 +659,8 @@ xmu_ram_de_parse_censor_meta <- function(data, DEvars, doubleEntrySuffix = c("_c
 	if (length(missingFixable) > 0) {
 		stop("Polite note: fixCensorThresholds = \"yes\" but no finite cut for: ", paste(missingFixable, collapse = ", "), ". Provide censorCuts or prep with umx_make_double_entry_data() using a known numeric bound.")
 	}
-	return(list(fixedCuts = fixedCuts, contByCens = contByCens[names(fixedCuts)], sideByCens = sideByCens))
+	fixedCuts = packFixedCuts(fixedCutsList)
+	return(list(fixedCuts = fixedCuts, contByCens = contByCens[names(fixedCutsList)], sideByCens = sideByCens))
 }
 
 #' Apply RAM DE latent-trait identification
@@ -698,30 +753,97 @@ xmu_ram_de_apply_censor_thresholds <- function(model, fixedCuts, contByCens, DEv
 				model$M$values[1, cens] = 0
 			}
 		}
-		# Threshold on cens
-		threshLab = paste0(cens, "_thresh1")
-		if (!is.null(threshMat) && !is.null(colnames(threshMat$labels)) && cens %in% colnames(threshMat$labels)) {
-			lab = threshMat$labels[1, cens]
-			if (!is.na(lab) && nzchar(lab)) threshLab = lab
-		}
+		# Threshold(s) on cens (1 threshold for one-sided binary, 2 for two-sided 3-level ordinal)
+		obsCens = if (!is.null(model$data$observed) && cens %in% colnames(model$data$observed)) model$data$observed[[cens]] else NULL
+		nThreshPair = if (!is.null(obsCens) && is.factor(obsCens)) max(1L, nlevels(obsCens) - 1L) else 1L
+		isDevMat = !is.null(model$deviations_for_thresh) && !is.null(colnames(model$deviations_for_thresh$values)) && (cens %in% colnames(model$deviations_for_thresh$values))
+		isRawThreshMat = !isDevMat && !is.null(model$threshMat) && inherits(model$threshMat, "MxMatrix") && !is.null(colnames(model$threshMat$values)) && (cens %in% colnames(model$threshMat$values))
 		startTau = 0
 		if (!is.null(model$M) && b %in% colnames(model$M$values)) {
 			muLat = as.numeric(model$M$values[1, b])
 			if (is.finite(muLat)) startTau = muLat
 		}
 		if (cens %in% names(fixedCuts)) {
-			if (threshLab %in% allLabs) {
-				model = omxSetParameters(model, labels = threshLab, free = FALSE, values = as.numeric(fixedCuts[[cens]]))
-			} else if (!is.null(threshMat) && cens %in% colnames(threshMat$values)) {
-				model$deviations_for_thresh$free[1, cens] = FALSE
-				model$deviations_for_thresh$values[1, cens] = as.numeric(fixedCuts[[cens]])
+			cutVec = as.numeric(fixedCuts[[cens]])
+			if (length(cutVec) != nThreshPair) {
+				stop("Polite note: expected ", nThreshPair, " threshold cut(s) for '", cens, "' (", nThreshPair + 1L, " factor levels), got ", length(cutVec), ".")
+			}
+			if (isDevMat) {
+				model$deviations_for_thresh$free[1L, cens] = FALSE
+				model$deviations_for_thresh$values[1L, cens] = cutVec[1L]
+				model$deviations_for_thresh$lbound[1L, cens] = NA_real_
+				model$deviations_for_thresh$ubound[1L, cens] = NA_real_
+				if (nThreshPair >= 2L) {
+					model$deviations_for_thresh$free[2L, cens] = FALSE
+					model$deviations_for_thresh$values[2L, cens] = cutVec[2L] - cutVec[1L]
+					model$deviations_for_thresh$lbound[2L, cens] = NA_real_
+					model$deviations_for_thresh$ubound[2L, cens] = NA_real_
+				}
+			} else if (isRawThreshMat) {
+				for (r in seq_len(nThreshPair)) {
+					model$threshMat$free[r, cens] = FALSE
+					model$threshMat$values[r, cens] = cutVec[r]
+					model$threshMat$lbound[r, cens] = NA_real_
+					model$threshMat$ubound[r, cens] = NA_real_
+				}
+			} else {
+				threshLab = paste0(cens, "_thresh1")
+				if (!is.null(threshMat) && !is.null(colnames(threshMat$labels)) && cens %in% colnames(threshMat$labels)) {
+					lab = threshMat$labels[1, cens]
+					if (!is.na(lab) && nzchar(lab)) threshLab = lab
+				}
+				if (threshLab %in% allLabs) {
+					model = omxSetParameters(model, labels = threshLab, free = FALSE, values = cutVec[1L])
+				}
 			}
 		} else {
-			if (threshLab %in% allLabs) {
-				model = omxSetParameters(model, labels = threshLab, free = TRUE, values = startTau)
-			} else if (!is.null(threshMat) && cens %in% colnames(threshMat$values)) {
-				model$deviations_for_thresh$free[1, cens] = TRUE
-				model$deviations_for_thresh$values[1, cens] = startTau
+			if (nThreshPair >= 2L) {
+				obsCont = if (!is.null(model$data$observed) && cont %in% colnames(model$data$observed)) as.numeric(model$data$observed[[cont]]) else numeric(0)
+				finCont = obsCont[is.finite(obsCont)]
+				startL = if (length(finCont) >= 2L) min(finCont) else (startTau - 1)
+				startU = if (length(finCont) >= 2L) max(finCont) else (startTau + 1)
+				if (!is.finite(startL) || !is.finite(startU) || startU <= startL) {
+					startL = startTau - 1
+					startU = startTau + 1
+				}
+				if (isDevMat) {
+					model$deviations_for_thresh$free[1L, cens] = TRUE
+					model$deviations_for_thresh$values[1L, cens] = startL
+					model$deviations_for_thresh$lbound[1L, cens] = NA_real_
+					model$deviations_for_thresh$ubound[1L, cens] = NA_real_
+					model$deviations_for_thresh$free[2L, cens] = TRUE
+					model$deviations_for_thresh$values[2L, cens] = max(startU - startL, 0.1)
+					model$deviations_for_thresh$lbound[2L, cens] = 1e-4
+					model$deviations_for_thresh$ubound[2L, cens] = NA_real_
+				} else if (isRawThreshMat) {
+					model$threshMat$free[1L, cens] = TRUE
+					model$threshMat$values[1L, cens] = startL
+					model$threshMat$lbound[1L, cens] = NA_real_
+					model$threshMat$ubound[1L, cens] = NA_real_
+					model$threshMat$free[2L, cens] = TRUE
+					model$threshMat$values[2L, cens] = startU
+					model$threshMat$lbound[2L, cens] = NA_real_
+					model$threshMat$ubound[2L, cens] = NA_real_
+				}
+			} else {
+				if (isDevMat) {
+					model$deviations_for_thresh$free[1L, cens] = TRUE
+					model$deviations_for_thresh$values[1L, cens] = startTau
+					model$deviations_for_thresh$lbound[1L, cens] = NA_real_
+					model$deviations_for_thresh$ubound[1L, cens] = NA_real_
+				} else if (isRawThreshMat) {
+					model$threshMat$free[1L, cens] = TRUE
+					model$threshMat$values[1L, cens] = startTau
+				} else {
+					threshLab = paste0(cens, "_thresh1")
+					if (!is.null(threshMat) && !is.null(colnames(threshMat$labels)) && cens %in% colnames(threshMat$labels)) {
+						lab = threshMat$labels[1, cens]
+						if (!is.na(lab) && nzchar(lab)) threshLab = lab
+					}
+					if (threshLab %in% allLabs) {
+						model = omxSetParameters(model, labels = threshLab, free = TRUE, values = startTau)
+					}
+				}
 			}
 		}
 		allLabs = tryCatch(names(omxGetParameters(model, free = NA)), error = function(e) allLabs)

@@ -45,7 +45,7 @@ umxRAM_DE(
 
 \item{fixCensorThresholds}{One of \code{c("yes","auto","no")}. \code{"yes"} fix every DE pair from \code{censorCuts}/prep attr; \code{"auto"} fix only pairs with finite known cut; \code{"no"} free thresholds.}
 
-\item{censorCuts}{Optional named numeric vector of known cuts on analysis scale. Names may be base (\code{"litres"}), \code{"_cont"} or \code{"_cens"} form.}
+\item{censorCuts}{Optional named numeric vector or named list of known cuts on the analysis scale (length-1 scalar for one-sided censoring, or length-2 \code{c(lower, upper)} for two-sided censoring). Names may be base (\code{"litres"}), \code{"_cont"} or \code{"_cens"} form.}
 
 \item{sep}{Separator used in prep (default \code{NULL} infers from \code{attr(data,"umxDoubleEntry")$sep} or \code{""}).}
 

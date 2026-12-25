@@ -597,10 +597,10 @@ test_that("Tier 3E: S3 plotting, DEvars auto-detection, fallback routing, zero-c
 			fixCensorThresholds = "no", engine = "nlcfa"), "Polite note:")
 	}
 
-	# Two-sided 3-level _cens factor guard
-	dfThree = dfDE
-	dfThree$y1_cens = ordered(rep(c("low", "mid", "high"), length.out = nrow(dfThree)), levels = c("low", "mid", "high"))
-	expect_error(umxNLCFA("bad10", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfThree,
+	# 4-level _cens factor guard (only 2-level 1-sided and 3-level 2-sided are allowed)
+	dfFour = dfDE
+	dfFour$y1_cens = ordered(rep(c("a", "b", "c", "d"), length.out = nrow(dfFour)), levels = c("a", "b", "c", "d"))
+	expect_error(umxNLCFA("bad10", selDVs = c("y1", "y2", "y3"), DEvars = "y1", data = dfFour,
 		engine = "mixture"), "Polite note:")
 
 	dfNaCov = df
@@ -664,4 +664,96 @@ test_that("Tier 3F: Native direct lower/upper two-sided Tobit + continuous covar
 	gEAP = attr(mFull$fitfunction$result, "gEAP")
 	expect_equal(length(gEAP), n)
 	expect_true(stats::cor(gEAP, g) > 0.80)
+})
+
+test_that("Tier 3G: Two-sided 3-level DE invariance across mixture, nlcfa translation, and direct lower/upper", {
+	set.seed(307)
+	n = 320
+	g = stats::rnorm(n)
+	lam1True = c(0.80, 0.75, 0.70, 0.72)
+	lam2True = c(-0.15, -0.15, 0.0, 0.0)
+	sdE = sqrt(0.40)
+
+	dfLat = data.frame(
+		y1 = lam1True[1L] * g + lam2True[1L] * (g^2 - 1) + stats::rnorm(n, 0, sdE),
+		y2 = lam1True[2L] * g + lam2True[2L] * (g^2 - 1) + stats::rnorm(n, 0, sdE),
+		y3 = lam1True[3L] * g + lam2True[3L] * (g^2 - 1) + stats::rnorm(n, 0, sdE),
+		y4 = lam1True[4L] * g + lam2True[4L] * (g^2 - 1) + stats::rnorm(n, 0, sdE)
+	)
+	low1 = round(as.numeric(stats::quantile(dfLat$y1, 0.15)), 3)
+	up1  = round(as.numeric(stats::quantile(dfLat$y1, 0.85)), 3)
+	up2  = round(as.numeric(stats::quantile(dfLat$y2, 0.85)), 3)
+
+	dfObs = dfLat
+	dfObs$y1 = pmin(pmax(dfObs$y1, low1), up1)
+	dfObs$y2 = pmin(dfObs$y2, up2)
+
+	# Mix 2-sided DE (y1) and 1-sided DE (y2) in the same model
+	dfDE = umx_make_double_entry_data(
+		dfObs,
+		cols = list(y1 = c(lower = low1, upper = up1), y2 = paste0(">= ", up2)),
+		sep = "", nSib = 1
+	)
+	selDVs = c("y1", "y2", "y3", "y4")
+
+	# Free two-sided threshold mixture build check (lowerOnes %*% deviations_for_thresh)
+	mMixFree = umxNLCFA(
+		"t3g_mix_free", selDVs = selDVs, DEvars = c("y1", "y2"),
+		data = dfDE, Q = 9L, engine = "mixture",
+		fixCensorThresholds = "no", autoRun = FALSE
+	)
+	expect_true(all(mMixFree$GH_1$deviations_for_thresh$free[1:2, "y1_cens"]))
+	expect_equal(as.numeric(mMixFree$GH_1$deviations_for_thresh$lbound[2, "y1_cens"]), 1e-4)
+	expect_false(isTRUE(mMixFree$GH_1$deviations_for_thresh$free[2, "y2_cens"]))
+	expect_true(is.finite(as.numeric(mMixFree$GH_1$deviations_for_thresh$values[2, "y2_cens"])))
+
+	# Fixed-cut mixture model
+	mMix = umxNLCFA(
+		"t3g_mix", selDVs = selDVs, DEvars = c("y1", "y2"),
+		data = dfDE, Q = 11L, engine = "mixture",
+		fixCensorThresholds = "auto", autoRun = FALSE
+	)
+	expect_equal(as.numeric(mMix$GH_1$Thr$values[1:2, "y1_cens"]), c(low1, up1))
+	expect_equal(as.numeric(mMix$GH_1$Thr$values[1, "y2_cens"]), up2)
+	expect_true(is.na(mMix$GH_1$Thr$values[2, "y2_cens"]))
+
+	# Evaluate at identical parameter vector across mixture, DE->nlcfa translation, and direct lower/upper
+	if (hasNativeNlcfa) {
+		mTr = umxNLCFA(
+			"t3g_tr", selDVs = selDVs, DEvars = c("y1", "y2"),
+			data = dfDE, Q = 11L, engine = "nlcfa",
+			fixCensorThresholds = "auto", autoRun = FALSE
+		)
+		mDir = umxNLCFA(
+			"t3g_dir", selDVs = selDVs,
+			data = dfObs, lower = c(y1 = low1), upper = c(y1 = up1, y2 = up2),
+			Q = 11L, engine = "nlcfa", autoRun = FALSE
+		)
+
+		pars = omxGetParameters(mDir)
+		mMixSame = omxSetParameters(mMix, labels = names(pars), values = as.numeric(pars))
+		mTrSame  = omxSetParameters(mTr,  labels = names(pars), values = as.numeric(pars))
+
+		eMix = mxRun(mMixSame, useOptimizer = FALSE)
+		eTr  = mxRun(mTrSame,  useOptimizer = FALSE)
+		eDir = mxRun(mDir,     useOptimizer = FALSE)
+
+		llMix = as.numeric(eMix$output$Minus2LogLikelihood)
+		llTr  = as.numeric(eTr$output$Minus2LogLikelihood)
+		llDir = as.numeric(eDir$output$Minus2LogLikelihood)
+		expect_lt(abs(llMix - llTr), 1e-5)
+		expect_lt(abs(llTr - llDir), 1e-5)
+
+		# Fit translated native model and check recovery
+		mFit = mxRun(mTr)
+		expect_equal(as.integer(mFit$output$status$code), 0L)
+		lam1Hat = as.numeric(mFit$lam1$values)
+		expect_lt(max(abs(lam1Hat - lam1True)), 0.20)
+	}
+
+	# Fit mixture engine on two-sided + one-sided DE data and verify convergence & recovery
+	mMixFit = mxRun(mMix)
+	expect_equal(as.integer(mMixFit$output$status$code), 0L)
+	lam1MixHat = as.numeric(mMixFit$lam1$values)
+	expect_lt(max(abs(lam1MixHat - lam1True)), 0.20)
 })

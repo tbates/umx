@@ -17,8 +17,12 @@ umx_make_double_entry_data(
 \item{data}{The dataframe to process.}
 
 \item{cols}{A named list of variables and their censoring rules. A numeric scalar is left-censoring at that floor;
-length-2 numeric is interval; character comparison (e.g. \code{"<= 0"}, \code{">= 40"}) or a function are also allowed.
-Known finite bounds are stored in attribute \code{umxDoubleEntry} for optional use by \code{\link[=umxACE_DE]{umxACE_DE()}} with
+unnamed length-2 numeric is interval censoring (\code{x >= a & x <= b}); named length-2 numeric
+\code{c(lower = L, upper = U)} or compound character string \code{"<= L | >= U"} (or \code{"< L | > U"},
+optional \code{x}, either tail order) specifies simultaneous floor-and-ceiling censoring (\code{side = "both"});
+single character comparisons (e.g. \code{"<= 0"}, \code{">= 40"}) or a function are also allowed.
+Known finite bounds are stored in attribute \code{umxDoubleEntry} for optional use by \code{\link[=umxACE_DE]{umxACE_DE()}},
+\code{\link[=umxCP_DE]{umxCP_DE()}}, \code{\link[=umxIP_DE]{umxIP_DE()}}, \code{\link[=umxRAM_DE]{umxRAM_DE()}}, and \code{\link[=umxNLCFA]{umxNLCFA()}} with
 \code{fixCensorThresholds = "auto"} or \code{"yes"}.}
 
 \item{doubleEntrySuffix}{Suffixes for the continuous and censored columns (default = c("_cont", "_cens")).}
@@ -28,12 +32,15 @@ Known finite bounds are stored in attribute \code{umxDoubleEntry} for optional u
 \item{nSib}{Number of siblings/twins (default = 2).}
 
 \item{levels}{Ordered factor levels for the censored column. \code{NULL} (default) chooses by censor side:
-left/interval/unknown use \code{c("censored", "observed")}; right uses \code{c("observed", "censored")}.
-If supplied, must include the level name \code{"censored"} (assigned by name when censored, never by index alone).}
+left/interval/unknown use \code{c("censored", "observed")}; right uses \code{c("observed", "censored")};
+two-sided (\code{side = "both"}) uses \code{c("low", "mid", "high")}.
+If supplied for one-sided rules, must include the level name \code{"censored"}. If supplied for
+two-sided rules, must be 3 distinct level names (ordered floor, middle, ceiling).}
 }
 \value{
-The modified dataframe with expanded double-entry pairs and attribute \code{umxDoubleEntry}
-listing per-trait cut, side, and whether the cut is fixable in a model.
+The modified dataframe of class \code{c("umx_double_entry_data", "data.frame")} with expanded
+double-entry pairs and attribute \code{umxDoubleEntry} listing per-trait \code{cut}, \code{cuts}, \code{side},
+and whether the cut(s) are fixable in a model.
 }
 \description{
 Helper to split one or more variables in a twin dataset into a paired
@@ -45,21 +52,28 @@ The function has flexible rules for censoring. You give a \code{list()} of colum
 On non-censored rows, the function sets the var_cont to the observed value and the var_cens value to NA. On censored rows, the continuous column is set to NA, and the correct value of an ordered factor \code{c("censored","observed")} is set in var_cens (integer 1). Right-censor \verb{>=cut} flips levels to \code{c("observed","censored")} so censored = integer 2 (upper tail). \code{NA} in raw propagates to \code{NA} in both.
 }
 \details{
-Double-entry data preparation creates paired continuous (\code{_cont}) and ordinal factor (\code{_cens}) columns for censored traits.
+Double-entry data preparation creates paired continuous (\verb{_cont}) and ordinal factor (\verb{_cens}) columns for censored traits.
 
 To prevent likelihood double-counting during FIML estimation:
 \itemize{
-\item Non-censored observations (\eqn{x > cut}{x > cut}) retain their numeric continuous score in \code{_cont}, while \code{_cens} is set to \code{NA}.
-\item Censored observations (\eqn{x \le cut}{x <= cut}) have \code{_cont} set to \code{NA}, while \code{_cens} records the ordinal censored status level.
+\item Non-censored observations retain their numeric continuous score in \verb{_cont}, while \verb{_cens} is set to \code{NA}.
+\item One-sided censored observations have \verb{_cont} set to \code{NA}, while \verb{_cens} records \code{"censored"} in a 2-level ordered factor (\code{c("censored", "observed")} for floor/left censoring, \code{c("observed", "censored")} for ceiling/right censoring).
+\item Simultaneous floor-and-ceiling (two-sided) censoring uses the same 2 columns with a 3-level ordered factor \code{c("low", "mid", "high")}: floor rows get \code{"low"} (evaluating \eqn{P(Y \le L)}{P(Y <= L)}), ceiling rows get \code{"high"} (evaluating \eqn{P(Y > U)}{P(Y > U)}), and uncensored rows stay in \verb{_cont} with \verb{_cens = NA} (so \code{"mid"} has 0 observed entries).
 }
 
-This ensures each case contributes exactly one mutually exclusive likelihood component (either continuous PDF or ordinal CDF threshold probability).
+Row subsetting on the returned \code{umx_double_entry_data} frame (e.g., \code{prep[prep$zygosity == "MZFF", ]})
+preserves the \code{umxDoubleEntry} attribute via \verb{[.umx_double_entry_data}.
 }
 \examples{
 \dontrun{
 data(twinData)
 prep = umx_make_double_entry_data(twinData, cols = list(wt = 0), sep = "")
 # attr(prep, "umxDoubleEntry")$pairs[[1]]$cut  # 0
+
+# Two-sided floor + ceiling censoring in 2 columns:
+prepBoth = umx_make_double_entry_data(
+	twinData, cols = list(wt = c(lower = 50, upper = 80)), sep = ""
+)
 
 # Then
 selDVs = c("ht", "wt_cont", "wt_cens")

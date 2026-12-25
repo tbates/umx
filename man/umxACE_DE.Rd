@@ -54,10 +54,12 @@ umxACE_DE(
 \item{fixCensorThresholds}{One of \code{"yes"} (default), \code{"auto"}, or \code{"no"}.
 \code{"yes"}: fix every double-entry pair from \code{censorCuts} and/or prep attribute \code{umxDoubleEntry}. \code{"auto"}: fix only pairs with a finite known cut in \code{censorCuts} or the prep attribute.  \code{"no"}: free binary thresholds.}
 
-\item{censorCuts}{Optional named numeric vector of known cuts on the \strong{analysis scale}
-(after any scaling). Names may be trait base (\code{"wt"}), continuous base (\code{"wt_cont"}),
-or censored base (\code{"wt_cens"}). When non-\code{NULL}, fixCensorThresholds must be \code{"yes"} or \code{"auto"};
-only the named pairs are fixed (partial \code{censorCuts} is allowed).}
+\item{censorCuts}{Optional named numeric vector (1-sided cuts, e.g. \code{c(wt = 0)}) or named list
+of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g.
+\code{list(wt = c(lower = 7, upper = 13))}) on the \strong{analysis scale} (after any scaling). Names may
+be trait base (\code{"wt"}), continuous base (\code{"wt_cont"}), or censored base (\code{"wt_cens"}). When
+non-\code{NULL}, \code{fixCensorThresholds} must be \code{"yes"} or \code{"auto"}; only the named pairs are fixed
+(partial \code{censorCuts} is allowed).}
 
 \item{doubleEntrySuffix}{Suffixes for the continuous and censored variables (default = c("_cont", "_cens")).}
 

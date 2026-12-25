@@ -1327,11 +1327,15 @@ umxThresholdMatrix <- function(df, fullVarNames = NULL, sep = NULL, method = c("
 				runLen = i
 				if(runLen != 1){
 					repeatedValue   = runValues[indexIntoRLE]
-					precedingValue = runValues[(indexIntoRLE - 1)]
+					if (indexIntoRLE == 1L) {
+						precedingValue = repeatedValue - 0.1 * runLen
+					} else {
+						precedingValue = runValues[(indexIntoRLE - 1)]
+					}
 					minimumStep = .01
 					if(indexIntoRLE == distinctCount){
 						newValues = seq(from = (precedingValue + minimumStep), by = (minimumStep), length.out = runLen)
-						zValues[c(indexIntoZ:(indexIntoZ + runLen - 1))] = rev(newValues)
+						zValues[c(indexIntoZ:(indexIntoZ + runLen - 1))] = newValues
 					} else {
 						followedBy = runValues[(indexIntoRLE + 1)]
 						minimumStep = min((followedBy - precedingValue)/(runLen + 1), minimumStep)

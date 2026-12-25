@@ -478,3 +478,97 @@ test_that("T9 group= with fixed DE threshold applies thresh @ cut in every group
 })
 
 
+
+test_that("T10 two-sided umxRAM_DE matches exact analytical Tobit -2LL, recovers slopes, and gets unit-space df/umxFitIndices", {
+	# Part A: Exact analytical two-sided Tobit -2LL (<= 1e-6)
+	set.seed(20263)
+	n1 = 200
+	muTrue = 10
+	sdTrue = 3
+	cutL = 7
+	cutU = 13
+	dfUni = data.frame(y = rnorm(n1, mean = muTrue, sd = sdTrue))
+	prepUni = umx_make_double_entry_data(dfUni, cols = list(y = c(lower = cutL, upper = cutU)), sep = "", nSib = 1)
+
+	mUni = umxRAM_DE(
+		"T10_exact_tobit", data = prepUni, DEvars = "y",
+		umxPath(var = "y", fixedAt = sdTrue^2),
+		umxPath(means = "y", fixedAt = muTrue),
+		fixCensorThresholds = "auto", autoRun = FALSE
+	)
+	mUniEval = mxRun(mUni, useOptimizer = FALSE)
+	m2llModel = as.numeric(mUniEval$output$Minus2LogLikelihood)
+
+	yCont = prepUni$y_cont[!is.na(prepUni$y_cont)]
+	nLow  = sum(prepUni$y_cens == "low", na.rm = TRUE)
+	nHigh = sum(prepUni$y_cens == "high", na.rm = TRUE)
+	m2llHand = -2 * (
+		sum(dnorm(yCont, mean = muTrue, sd = sdTrue, log = TRUE)) +
+		nLow * pnorm(cutL, mean = muTrue, sd = sdTrue, log.p = TRUE) +
+		nHigh * pnorm(cutU, mean = muTrue, sd = sdTrue, lower.tail = FALSE, log.p = TRUE)
+	)
+	expect_lt(abs(m2llModel - m2llHand), 1e-6)
+
+	# Part B: 3-variable RAM chain x -> y -> z with two-sided censored y
+	set.seed(20264)
+	n2 = 450
+	x = rnorm(n2)
+	yLat = 0.6 * x + rnorm(n2, 0, sqrt(0.64))
+	z = 0.5 * yLat + rnorm(n2, 0, sqrt(0.75))
+	dfChain = data.frame(x = x, y = yLat, z = z)
+	prepChain = umx_make_double_entry_data(
+		dfChain, cols = list(y = "<= -0.9 | >= 0.9"), sep = "", nSib = 1
+	)
+
+	# Free two-sided thresholds build check
+	mFree = umxRAM_DE(
+		"T10_free_thr", data = prepChain, DEvars = "y",
+		umxPath("x", to = "y"),
+		umxPath("y", to = "z"),
+		umxPath(v.m. = c("x", "y", "z")),
+		fixCensorThresholds = "no", autoRun = FALSE
+	)
+	expect_true(all(mFree$deviations_for_thresh$free[1:2, "y_cens"]))
+	expect_equal(as.numeric(mFree$deviations_for_thresh$lbound[2, "y_cens"]), 1e-4)
+
+	# Fixed two-sided thresholds fit & parameter recovery
+	mRam = umxRAM_DE(
+		"T10_twosided_chain", data = prepChain, DEvars = "y",
+		umxPath("x", to = "y"),
+		umxPath("y", to = "z"),
+		umxPath(v.m. = c("x", "y", "z")),
+		fixCensorThresholds = "auto"
+	)
+	expect_equal(as.integer(mRam$output$status$code), 0L)
+	expect_equal(attr(mRam, "umxDE")$fixedCuts[["y_cens"]], c(lower = -0.9, upper = 0.9))
+	expect_false(any(mRam$deviations_for_thresh$free[1:2, "y_cens"]))
+	expect_equal(as.numeric(mRam$deviations_for_thresh$values[1:2, "y_cens"]), c(-0.9, 1.8))
+
+	bXY = as.numeric(mRam$A$values["y", "x"])
+	bYZ = as.numeric(mRam$A$values["z", "y"])
+	expect_lt(abs(bXY - 0.6), 0.15)
+	expect_lt(abs(bYZ - 0.5), 0.15)
+
+	# Unit-space summary() without refModels matches mxRefModels()
+	# 3 real units (x, y, z): satPar = 3*4/2 + 3 = 9, indPar = 6, model free = 8 -> ChiDoF = 1
+	smNoRef = summary(mRam)
+	refs = mxRefModels(mRam, run = TRUE)
+	smRef = summary(mRam, refModels = refs)
+	expect_equal(as.integer(smNoRef$saturatedParameters), 9L)
+	expect_equal(as.integer(smNoRef$independenceParameters), 6L)
+	expect_equal(as.integer(smRef$saturatedParameters), 9L)
+	expect_equal(as.integer(smRef$independenceParameters), 6L)
+	expect_equal(as.integer(smRef$ChiDoF), 1L)
+	expect_equal(smNoRef$saturatedDoF, smRef$saturatedDoF)
+	expect_equal(smNoRef$independenceDoF, smRef$independenceDoF)
+	expect_true(is.finite(smRef$CFI) && smRef$CFI >= 0.95)
+
+	# umxFitIndices() reports real unit summary statistics (9, not 14) and skips corFiml on DE
+	fiCore = umxFitIndices(mRam, refModels = refs)
+	fiAll  = umxFitIndices(mRam, set = "all", refModels = refs)
+	expect_equal(as.integer(fiCore$ChiDoF), 1L)
+	expect_equal(as.integer(fiAll$observedSummaryStatistics), 9L)
+	expect_true(is.na(fiAll$SRMR))
+	expect_true(is.finite(fiCore$CFI) && fiCore$CFI >= 0.95)
+	expect_true(is.finite(fiCore$RMSEA))
+})

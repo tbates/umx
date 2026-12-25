@@ -170,3 +170,90 @@ test_that("umxIP_DE fits prepped data; summary and plot dispatch", {
 	expect_true(any(grepl("wt_cens", dotOut)))
 	expect_false(any(grepl("wt_cont", dotOut)))
 })
+
+test_that("two-sided umxCP_DE and umxIP_DE support fixed and free thresholds and unit-space mxRefModels df", {
+	set.seed(20262)
+	nMZ = 180
+	nDZ = 180
+	cutL = -0.85
+	cutU =  0.85
+
+	fAMZ = rnorm(nMZ)
+	fCMZ = rnorm(nMZ)
+	fE1MZ = rnorm(nMZ)
+	fE2MZ = rnorm(nMZ)
+	mzLat = data.frame(
+		zyg = "MZ",
+		y11 = 0.7 * fAMZ + 0.3 * fCMZ + 0.5 * fE1MZ + rnorm(nMZ, 0, 0.4),
+		y12 = 0.7 * fAMZ + 0.3 * fCMZ + 0.5 * fE2MZ + rnorm(nMZ, 0, 0.4),
+		y21 = 0.6 * fAMZ + 0.3 * fCMZ + 0.5 * fE1MZ + rnorm(nMZ, 0, 0.5),
+		y22 = 0.6 * fAMZ + 0.3 * fCMZ + 0.5 * fE2MZ + rnorm(nMZ, 0, 0.5),
+		stringsAsFactors = FALSE
+	)
+	fAS = rnorm(nDZ, 0, sqrt(0.5))
+	fA1DZ = fAS + rnorm(nDZ, 0, sqrt(0.5))
+	fA2DZ = fAS + rnorm(nDZ, 0, sqrt(0.5))
+	fCDZ = rnorm(nDZ)
+	fE1DZ = rnorm(nDZ)
+	fE2DZ = rnorm(nDZ)
+	dzLat = data.frame(
+		zyg = "DZ",
+		y11 = 0.7 * fA1DZ + 0.3 * fCDZ + 0.5 * fE1DZ + rnorm(nDZ, 0, 0.4),
+		y12 = 0.7 * fA2DZ + 0.3 * fCDZ + 0.5 * fE2DZ + rnorm(nDZ, 0, 0.4),
+		y21 = 0.6 * fA1DZ + 0.3 * fCDZ + 0.5 * fE1DZ + rnorm(nDZ, 0, 0.5),
+		y22 = 0.6 * fA2DZ + 0.3 * fCDZ + 0.5 * fE2DZ + rnorm(nDZ, 0, 0.5),
+		stringsAsFactors = FALSE
+	)
+	allDat = rbind(mzLat, dzLat)
+	prep = umx_make_double_entry_data(allDat, cols = list(y1 = c(lower = cutL, upper = cutU)), sep = "")
+	mzData = prep[prep$zyg == "MZ", ]
+	dzData = prep[prep$zyg == "DZ", ]
+
+	# Free two-sided thresholds check (build only)
+	mCPFree = umxCP_DE(
+		selDVs = c("y1_cont", "y1_cens", "y2"), sep = "",
+		mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "no", autoRun = FALSE, addCI = FALSE
+	)
+	expect_true(all(mCPFree$top$deviations_for_thresh$free[1:2, 1]))
+	expect_equal(as.numeric(mCPFree$top$deviations_for_thresh$lbound[2, 1]), 1e-4)
+
+	mIPFree = umxIP_DE(
+		selDVs = c("y1_cont", "y1_cens", "y2"), sep = "",
+		mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "no", autoRun = FALSE, addCI = FALSE
+	)
+	expect_true(all(mIPFree$top$deviations_for_thresh$free[1:2, 1]))
+	expect_equal(as.numeric(mIPFree$top$deviations_for_thresh$lbound[2, 1]), 1e-4)
+
+	# Fixed two-sided fit for CP and IP
+	mCP = umxCP_DE(
+		selDVs = c("y1_cont", "y1_cens", "y2"), sep = "",
+		mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "auto", addCI = FALSE
+	)
+	expect_true(is.finite(mCP$output$Minus2LogLikelihood))
+	expect_false(any(mCP$top$deviations_for_thresh$free[1:2, ]))
+	expect_equal(as.numeric(mCP$top$deviations_for_thresh$values[1:2, 1]), c(cutL, cutU - cutL))
+	expect_equal(attr(mCP, "umxDE")$fixedCuts[["y1_cens"]], c(lower = cutL, upper = cutU))
+	expect_error(umxSummary(mCP), NA)
+
+	# Unit-space multigroup mxRefModels: 2 groups x 4 twin-trait units
+	# satPar = 2 * (4*5/2 + 4) = 28, indPar = 2 * (2*4) = 16
+	refsCP = mxRefModels(mCP, run = TRUE)
+	smCP = summary(mCP, refModels = refsCP)
+	# CP has 1 nonlinear equality constraint (Var(CP) = 1), so effective EP = estimatedParameters - 1
+	expect_equal(length(omxGetParameters(refsCP$Saturated)), 28L)
+	expect_equal(length(omxGetParameters(refsCP$Independence)), 16L)
+	expect_equal(as.integer(smCP$ChiDoF), 28L - (as.integer(smCP$estimatedParameters) - 1L))
+
+	mIP = umxIP_DE(
+		selDVs = c("y1_cont", "y1_cens", "y2"), sep = "",
+		mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "auto", addCI = FALSE
+	)
+	expect_true(is.finite(mIP$output$Minus2LogLikelihood))
+	expect_false(any(mIP$top$deviations_for_thresh$free[1:2, ]))
+	expect_equal(as.numeric(mIP$top$deviations_for_thresh$values[1:2, 1]), c(cutL, cutU - cutL))
+	expect_error(umxSummary(mIP), NA)
+})

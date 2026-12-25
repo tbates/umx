@@ -41,7 +41,7 @@ umxNLCFA(
 
 \item{fixCensorThresholds}{One of \code{c("yes", "auto", "no")}. \code{"yes"} fixes every DE threshold from \code{censorCuts} or the \code{umxDoubleEntry} attribute; \code{"auto"} fixes finite known cuts and frees unknown cuts; \code{"no"} frees all DE thresholds.}
 
-\item{censorCuts}{Optional named numeric vector of known censoring cuts on the analysis scale (names may be base, \verb{_cont}, or \verb{_cens}).}
+\item{censorCuts}{Optional named numeric vector (1-sided cuts) or named list of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g. \code{list(y1 = c(lower = -1, upper = 1))}) on the analysis scale (names may be base, \verb{_cont}, or \verb{_cens}).}
 
 \item{lower}{Optional numeric vector of direct left (floor) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{-Inf} or \code{NA} means uncensored). Requires native \code{mxFitFunctionNLCFA()}.}
 

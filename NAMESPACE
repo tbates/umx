@@ -2,6 +2,7 @@
 
 S3method(RMSEA,MxModel)
 S3method(RMSEA,summary.mxmodel)
+S3method(base::"[",umx_double_entry_data)
 S3method(extractAIC,MxModel)
 S3method(loadings,MxModel)
 S3method(loadings,default)

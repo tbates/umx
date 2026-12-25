@@ -180,6 +180,35 @@ umxFitIndices = function(fits, set = c("core", "all"), ...) {
     }
     nManifest = if (length(manifests)) length(manifests) else NCOL(model$data$observed)
   }
+  # Double-entry censoring represents one measurement unit across a (_cont, _cens) column pair:
+  # count real measurement units for q, q_m, GH, BCC, and MECVI (CRAN-safe metadata check).
+  nDEPairs = 0L
+  if (!isMulti && identical(model$data$type, "raw") && is.character(manifests) && length(manifests) > 0L && !all(is.na(manifests))) {
+    dePairsCount = 0L
+    deDataAttr = tryCatch(attr(model$data$observed, "umxDoubleEntry"), error = function(e) NULL)
+    if (!is.null(deDataAttr$pairs) && length(deDataAttr$pairs) > 0L) {
+      for (p in deDataAttr$pairs) {
+        if (!is.null(p$cont) && !is.null(p$cens) && (p$cont %in% manifests) && (p$cens %in% manifests)) {
+          dePairsCount = dePairsCount + 1L
+        }
+      }
+    }
+    if (dePairsCount == 0L) {
+      deModelAttr = attr(model, "umxDE")
+      if (!is.null(deModelAttr$contByCens) && length(deModelAttr$contByCens) > 0L) {
+        for (censCol in names(deModelAttr$contByCens)) {
+          contCol = unname(deModelAttr$contByCens[[censCol]])
+          if ((contCol %in% manifests) && (censCol %in% manifests)) {
+            dePairsCount = dePairsCount + 1L
+          }
+        }
+      }
+    }
+    nDEPairs = dePairsCount
+    if (nDEPairs > 0L && is.finite(nManifest)) {
+      nManifest = nManifest - nDEPairs
+    }
+  }
   q = (nManifest * (nManifest + 1)) / 2
   if (isMulti) {
     q_m = NA_integer_
@@ -237,7 +266,7 @@ umxFitIndices = function(fits, set = c("core", "all"), ...) {
   ciMECVI = (ciNCP + dfChi + 2 * nParam * numObs / (numObs - nManifest - 1)) / numObs
 
 
-  if (needMats && !isMulti) {
+  if (needMats && !isMulti && nDEPairs == 0L) {
     modelMatrices = xmuModelMatrices(model, manifests)
     IdManifest = diag(nManifest)
 

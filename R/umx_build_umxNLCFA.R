@@ -495,7 +495,7 @@ xmu_nlcfa_latent_moments <- function(model) {
 #' @param DEvars Optional character vector of base indicator names (subset of `selDVs`) modeled as double-entry censored Tobit pairs. When `NULL` (default) and `data` carries a `umxDoubleEntry` attribute from [umx_make_double_entry_data()], matching base names in `selDVs` are detected automatically. Pass `character(0)` to force uncensored continuous columns even on prepped data.
 #' @param doubleEntrySuffix Length-2 suffix vector for continuous and censored columns (default `c("_cont", "_cens")`).
 #' @param fixCensorThresholds One of `c("yes", "auto", "no")`. `"yes"` fixes every DE threshold from `censorCuts` or the `umxDoubleEntry` attribute; `"auto"` fixes finite known cuts and frees unknown cuts; `"no"` frees all DE thresholds.
-#' @param censorCuts Optional named numeric vector of known censoring cuts on the analysis scale (names may be base, `_cont`, or `_cens`).
+#' @param censorCuts Optional named numeric vector (1-sided cuts) or named list of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g. `list(y1 = c(lower = -1, upper = 1))`) on the analysis scale (names may be base, `_cont`, or `_cens`).
 #' @param lower Optional numeric vector of direct left (floor) censoring bounds (scalar, length `length(selDVs)`, or named by `selDVs`; `-Inf` or `NA` means uncensored). Requires native `mxFitFunctionNLCFA()`.
 #' @param upper Optional numeric vector of direct right (ceiling) censoring bounds (scalar, length `length(selDVs)`, or named by `selDVs`; `+Inf` or `NA` means uncensored). Requires native `mxFitFunctionNLCFA()`.
 #' @param covs Optional character vector of complete numeric covariates (e.g., `"age"`, `"sex"`) entering indicator means linearly. Missing values in `covs` are not allowed.
@@ -674,7 +674,8 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 	allManifests = character(0)
 	censCols = character(0)
 	censBaseForCol = character(0)
-	hasMultiLevelCens = FALSE
+	nLevelsByCens = integer(0)
+	hasTooManyLevelsCens = FALSE
 	for (j in seq_len(nVar)) {
 		v = selDVs[j]
 		if (v %in% DEvars) {
@@ -692,8 +693,9 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 			if (!is.ordered(data[[censCol]])) {
 				data[[censCol]] = ordered(data[[censCol]])
 			}
-			if (nlevels(data[[censCol]]) >= 3L) {
-				hasMultiLevelCens = TRUE
+			nLev = as.integer(nlevels(data[[censCol]]))
+			if (nLev < 2L || nLev >= 4L) {
+				hasTooManyLevelsCens = TRUE
 			}
 			if (sum(!is.na(data[[censCol]])) == 0L) {
 				warning("Polite note: DEvars indicator '", v, "' has 0 censored observations in '", censCol,
@@ -702,6 +704,7 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 			allManifests = c(allManifests, contCol, censCol)
 			censCols = c(censCols, censCol)
 			censBaseForCol = c(censBaseForCol, v)
+			nLevelsByCens = c(nLevelsByCens, nLev)
 		} else {
 			if (!(v %in% dataCols)) {
 				stop("Polite note: indicator '", v, "' was not found in data.", call. = FALSE)
@@ -735,10 +738,15 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 	}
 	nCov = length(covs)
 
+	if (hasTooManyLevelsCens) {
+		stop("Polite note: double-entry _cens columns in umxNLCFA must have 2 levels (one-sided) or 3 levels (two-sided floor + ceiling); >= 4 levels are not supported.", call. = FALSE)
+	}
+
 	# Parse censoring threshold metadata via existing xmu_ram_de_parse_censor_meta()
-	thrVals = numeric(0)
-	thrFree = logical(0)
-	thrLabels = character(0)
+	thrValsList = vector("list", nCens)
+	thrFreeList = vector("list", nCens)
+	nThreshByCens = if (nCens > 0L) as.integer(nLevelsByCens - 1L) else integer(0)
+	maxThresh = if (nCens > 0L) max(nThreshByCens) else 0L
 	censorMeta = NULL
 	if (nCens > 0L) {
 		censorMeta = xmu_ram_de_parse_censor_meta(
@@ -748,31 +756,65 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 			fixCensorThresholds = fixCensorThresholds,
 			censorCuts = censorCuts
 		)
-		thrVals = numeric(nCens)
-		thrFree = logical(nCens)
-		thrLabels = paste0("thr_", censCols)
+		# Index prep cuts for data-scale free-threshold starts when fixCensorThresholds = "no"
+		prepCutsByCens = list()
+		if (!is.null(savedDEattr$pairs)) {
+			for (p in savedDEattr$pairs) {
+				pCuts = if (!is.null(p$cuts) && length(p$cuts) > 0L) as.numeric(p$cuts) else if (!is.null(p$cut) && is.finite(p$cut)) as.numeric(p$cut) else numeric(0)
+				if (isTRUE(p$fixable) && length(pCuts) > 0L && all(is.finite(pCuts))) {
+					prepCutsByCens[[p$cens]] = pCuts
+				}
+			}
+		}
 		for (k in seq_len(nCens)) {
 			cc = censCols[k]
+			nt = nThreshByCens[k]
 			if (cc %in% names(censorMeta$fixedCuts)) {
-				thrVals[k] = as.numeric(censorMeta$fixedCuts[[cc]])
-				thrFree[k] = FALSE
+				cv = as.numeric(censorMeta$fixedCuts[[cc]])
+				if (length(cv) != nt || any(!is.finite(cv))) {
+					stop("Polite note: fixed cut count for '", cc, "' (", length(cv), ") does not match its threshold count (", nt, ").", call. = FALSE)
+				}
+				if (nt == 2L && !(cv[1L] < cv[2L])) {
+					stop("Polite note: two-sided fixed cuts for '", cc, "' must satisfy lower < upper.", call. = FALSE)
+				}
+				thrValsList[[k]] = cv
+				thrFreeList[[k]] = rep(FALSE, nt)
 			} else {
 				contCol = paste0(censBaseForCol[k], sCont)
-				mStart = mean(data[[contCol]], na.rm = TRUE)
-				thrVals[k] = if (is.finite(mStart)) mStart else 0
-				thrFree[k] = TRUE
+				xObs = as.numeric(data[[contCol]])
+				xFin = xObs[is.finite(xObs)]
+				mStart = if (length(xFin) > 0L) mean(xFin) else 0
+				if (nt == 1L) {
+					sVal = if ((cc %in% names(prepCutsByCens)) && length(prepCutsByCens[[cc]]) == 1L) prepCutsByCens[[cc]][1L] else mStart
+					thrValsList[[k]] = sVal
+					thrFreeList[[k]] = TRUE
+				} else {
+					if ((cc %in% names(prepCutsByCens)) && length(prepCutsByCens[[cc]]) == 2L && prepCutsByCens[[cc]][1L] < prepCutsByCens[[cc]][2L]) {
+						thrValsList[[k]] = prepCutsByCens[[cc]]
+					} else if (length(xFin) >= 2L && min(xFin) < max(xFin)) {
+						thrValsList[[k]] = c(min(xFin), max(xFin))
+					} else {
+						thrValsList[[k]] = c(mStart - 1, mStart + 1)
+					}
+					thrFreeList[[k]] = c(TRUE, TRUE)
+				}
 			}
 		}
 	}
-	hasFreeThr = any(thrFree)
+	hasFreeThr = if (nCens > 0L) any(unlist(thrFreeList)) else FALSE
+	hasFreeTwoSidedThr = FALSE
+	if (nCens > 0L) {
+		for (k in seq_len(nCens)) {
+			if (nThreshByCens[k] == 2L && any(thrFreeList[[k]])) {
+				hasFreeTwoSidedThr = TRUE
+				break
+			}
+		}
+	}
 
 	# Feature-detect native C++ mxFitFunctionNLCFA and resolve backend engine
 	nativeFitFun = xmu_nlcfa_get_native_fitfun()
 	hasNative = !is.null(nativeFitFun)
-
-	if (hasMultiLevelCens) {
-		stop("Polite note: two-sided censoring (>= 3 levels in a _cens column) is not supported via double-entry _cens columns. Pass raw numeric columns in selDVs together with lower = ... and upper = ... using engine = \"nlcfa\".", call. = FALSE)
-	}
 
 	# Attempt DE-to-native single-column translation when native engine is a candidate
 	canTranslateDE = TRUE
@@ -791,43 +833,72 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 				censCol = paste0(v, sCens)
 				xCont = as.numeric(data[[contCol]])
 				fCens = data[[censCol]]
-				lv = levels(fCens)
-				cutVal = thrVals[k]
-				if (identical(lv[1L], "censored")) {
-					isLeft = TRUE
-				} else if (length(lv) >= 2L && identical(lv[2L], "censored")) {
-					isLeft = FALSE
-				} else if (!is.null(censorMeta$sideByCens) && (censCol %in% names(censorMeta$sideByCens))) {
-					isLeft = identical(censorMeta$sideByCens[[censCol]], "left")
-				} else {
-					isLeft = TRUE
-				}
-				censCode = if (isLeft) 1L else 2L
 				fInt = as.integer(fCens)
-				censMask = !is.na(fInt) & (fInt == censCode)
-				oppMask = !is.na(fInt) & (fInt != censCode) & is.na(xCont)
-				if (any(oppMask)) {
-					canTranslateDE = FALSE
-					deTranslateReason = paste0("indicator '", v, "' has opposite-tail ordinal observations without continuous values")
-					break
-				}
-				if (isLeft && any(is.finite(xCont) & (xCont <= cutVal))) {
-					canTranslateDE = FALSE
-					deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values <= left cut ", cutVal)
-					break
-				}
-				if (!isLeft && any(is.finite(xCont) & (xCont >= cutVal))) {
-					canTranslateDE = FALSE
-					deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values >= right cut ", cutVal)
-					break
-				}
-				yMerged = xCont
-				yMerged[censMask] = cutVal
-				nativeColsList[[j]] = yMerged
-				if (isLeft) {
-					nativeLower[j] = cutVal
+				if (nThreshByCens[k] == 2L) {
+					cutL = thrValsList[[k]][1L]
+					cutU = thrValsList[[k]][2L]
+					lowMask = !is.na(fInt) & (fInt == 1L)
+					midMask = !is.na(fInt) & (fInt == 2L) & is.na(xCont)
+					highMask = !is.na(fInt) & (fInt == 3L)
+					if (any(midMask)) {
+						canTranslateDE = FALSE
+						deTranslateReason = paste0("indicator '", v, "' has middle-level ordinal observations without continuous values")
+						break
+					}
+					if (any(is.finite(xCont) & (xCont <= cutL))) {
+						canTranslateDE = FALSE
+						deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values <= lower cut ", cutL)
+						break
+					}
+					if (any(is.finite(xCont) & (xCont >= cutU))) {
+						canTranslateDE = FALSE
+						deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values >= upper cut ", cutU)
+						break
+					}
+					yMerged = xCont
+					yMerged[lowMask] = cutL
+					yMerged[highMask] = cutU
+					nativeColsList[[j]] = yMerged
+					nativeLower[j] = cutL
+					nativeUpper[j] = cutU
 				} else {
-					nativeUpper[j] = cutVal
+					lv = levels(fCens)
+					cutVal = thrValsList[[k]][1L]
+					if (identical(lv[1L], "censored")) {
+						isLeft = TRUE
+					} else if (length(lv) >= 2L && identical(lv[2L], "censored")) {
+						isLeft = FALSE
+					} else if (!is.null(censorMeta$sideByCens) && (censCol %in% names(censorMeta$sideByCens))) {
+						isLeft = identical(censorMeta$sideByCens[[censCol]], "left")
+					} else {
+						isLeft = TRUE
+					}
+					censCode = if (isLeft) 1L else 2L
+					censMask = !is.na(fInt) & (fInt == censCode)
+					oppMask = !is.na(fInt) & (fInt != censCode) & is.na(xCont)
+					if (any(oppMask)) {
+						canTranslateDE = FALSE
+						deTranslateReason = paste0("indicator '", v, "' has opposite-tail ordinal observations without continuous values")
+						break
+					}
+					if (isLeft && any(is.finite(xCont) & (xCont <= cutVal))) {
+						canTranslateDE = FALSE
+						deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values <= left cut ", cutVal)
+						break
+					}
+					if (!isLeft && any(is.finite(xCont) & (xCont >= cutVal))) {
+						canTranslateDE = FALSE
+						deTranslateReason = paste0("indicator '", v, "' has uncensored continuous values >= right cut ", cutVal)
+						break
+					}
+					yMerged = xCont
+					yMerged[censMask] = cutVal
+					nativeColsList[[j]] = yMerged
+					if (isLeft) {
+						nativeLower[j] = cutVal
+					} else {
+						nativeUpper[j] = cutVal
+					}
 				}
 			} else {
 				nativeColsList[[j]] = as.numeric(data[[v]])
@@ -1087,12 +1158,64 @@ umxNLCFA <- function(name = "NLCFA", selDVs, data,
 				compItems[[length(compItems) + 1L]] = mCovDef
 			}
 			if (nCens > 0L) {
-				mThr = OpenMx::mxMatrix(
-					"Full", nrow = 1L, ncol = nCens, free = thrFree,
-					values = thrVals, labels = thrLabels,
-					dimnames = list("thr1", censCols), name = "Thr"
-				)
-				compItems[[length(compItems) + 1L]] = mThr
+				if (maxThresh == 2L && hasFreeTwoSidedThr) {
+					devValMat = matrix(0.001, nrow = 2L, ncol = nCens)
+					devFreeMat = matrix(FALSE, nrow = 2L, ncol = nCens)
+					devLabMat = matrix(NA_character_, nrow = 2L, ncol = nCens)
+					devLbMat = matrix(NA_real_, nrow = 2L, ncol = nCens)
+					for (k in seq_len(nCens)) {
+						devValMat[1L, k] = thrValsList[[k]][1L]
+						devFreeMat[1L, k] = thrFreeList[[k]][1L]
+						devLabMat[1L, k] = paste0("thr1_", censCols[k])
+						if (nThreshByCens[k] == 2L) {
+							devValMat[2L, k] = max(thrValsList[[k]][2L] - thrValsList[[k]][1L], 0.1)
+							devFreeMat[2L, k] = thrFreeList[[k]][2L]
+							devLabMat[2L, k] = paste0("thr2_dev_", censCols[k])
+							if (isTRUE(thrFreeList[[k]][2L])) {
+								devLbMat[2L, k] = 1e-4
+							}
+						}
+					}
+					mLowOnes = OpenMx::mxMatrix(
+						"Lower", nrow = 2L, ncol = 2L, free = FALSE, values = 1,
+						name = "lowerOnes_for_thresh"
+					)
+					mDevThr = OpenMx::mxMatrix(
+						"Full", nrow = 2L, ncol = nCens, free = devFreeMat,
+						values = devValMat, labels = devLabMat, lbound = devLbMat,
+						dimnames = list(c("thr1", "thr2_dev"), censCols),
+						name = "deviations_for_thresh"
+					)
+					algThr = OpenMx::mxAlgebra(
+						lowerOnes_for_thresh %*% deviations_for_thresh,
+						dimnames = list(c("thr1", "thr2"), censCols),
+						name = "Thr"
+					)
+					compItems[[length(compItems) + 1L]] = mLowOnes
+					compItems[[length(compItems) + 1L]] = mDevThr
+					compItems[[length(compItems) + 1L]] = algThr
+				} else {
+					thrValMat = matrix(NA_real_, nrow = maxThresh, ncol = nCens)
+					thrFreeMat = matrix(FALSE, nrow = maxThresh, ncol = nCens)
+					thrLabMat = matrix(NA_character_, nrow = maxThresh, ncol = nCens)
+					for (k in seq_len(nCens)) {
+						thrValMat[1L, k] = thrValsList[[k]][1L]
+						thrFreeMat[1L, k] = thrFreeList[[k]][1L]
+						thrLabMat[1L, k] = paste0(if (maxThresh == 1L) "thr_" else "thr1_", censCols[k])
+						if (maxThresh == 2L && nThreshByCens[k] == 2L) {
+							thrValMat[2L, k] = thrValsList[[k]][2L]
+							thrFreeMat[2L, k] = FALSE
+							thrLabMat[2L, k] = paste0("thr2_", censCols[k])
+						}
+					}
+					mThr = OpenMx::mxMatrix(
+						"Full", nrow = maxThresh, ncol = nCens, free = thrFreeMat,
+						values = thrValMat, labels = thrLabMat,
+						dimnames = list(paste0("thr", seq_len(maxThresh)), censCols),
+						name = "Thr"
+					)
+					compItems[[length(compItems) + 1L]] = mThr
+				}
 				expQ = OpenMx::mxExpectationNormal(
 					covariance = "Sigma", means = "Mu",
 					thresholds = "Thr", threshnames = censCols,

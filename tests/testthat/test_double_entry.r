@@ -433,3 +433,138 @@ test_that("umxACE_DE fixed threshold tiny Tobit formula check (T3a)", {
 	expect_true(abs(m2ll - 2 * hand) / max(2 * hand, 1) < 0.25 || abs(m2ll - hand) / max(hand, 1) < 0.25)
 })
 
+
+test_that("two-sided umx_make_double_entry_data supports named vector and compound string, preserves attrs on subsetting", {
+	data(twinData)
+	sub = umx_scale_wide_twin_data(data = twinData[1:120, ], varsToScale = "wt", sep = "")
+	cutL = -0.8
+	cutU =  0.8
+
+	prepVec = umx_make_double_entry_data(
+		sub, cols = list(wt = c(lower = cutL, upper = cutU)), sep = ""
+	)
+	prepStr = umx_make_double_entry_data(
+		sub, cols = list(wt = paste0("<= ", cutL, " | >= ", cutU)), sep = ""
+	)
+	prepRev = umx_make_double_entry_data(
+		sub, cols = list(wt = paste0(">= ", cutU, " | <= ", cutL)), sep = ""
+	)
+
+	expect_s3_class(prepVec, "umx_double_entry_data")
+	expect_equal(levels(prepVec$wt_cens1), c("low", "mid", "high"))
+	expect_true(is.ordered(prepVec$wt_cens1))
+	expect_equal(sum(prepVec$wt_cens1 == "mid", na.rm = TRUE), 0L)
+	expect_equal(as.character(prepVec$wt_cens1), as.character(prepStr$wt_cens1))
+	expect_equal(as.character(prepVec$wt_cens1), as.character(prepRev$wt_cens1))
+	expect_equal(prepVec$wt_cont1, prepStr$wt_cont1)
+
+	# Mutual-NA invariant and exact tail counts
+	for (s in c("1", "2")) {
+		vc = prepVec[[paste0("wt_cont", s)]]
+		ve = prepVec[[paste0("wt_cens", s)]]
+		orig = sub[[paste0("wt", s)]]
+		expect_equal(sum(!is.na(vc) & !is.na(ve)), 0L)
+		expect_equal(sum(ve == "low", na.rm = TRUE), sum(!is.na(orig) & orig <= cutL))
+		expect_equal(sum(ve == "high", na.rm = TRUE), sum(!is.na(orig) & orig >= cutU))
+		expect_equal(sum(!is.na(vc)), sum(!is.na(orig) & orig > cutL & orig < cutU))
+	}
+
+	meta = attr(prepVec, "umxDoubleEntry")
+	expect_equal(meta$pairs[[1]]$side, "both")
+	expect_true(is.na(meta$pairs[[1]]$cut))
+	expect_equal(meta$pairs[[1]]$cuts, c(lower = cutL, upper = cutU))
+	expect_true(isTRUE(meta$pairs[[1]]$fixable))
+
+	# S3 `[` preserves class and umxDoubleEntry attribute on row subsetting
+	mzSub = prepVec[prepVec$zygosity %in% "MZFF", ]
+	expect_s3_class(mzSub, "umx_double_entry_data")
+	expect_identical(attr(mzSub, "umxDoubleEntry"), meta)
+	# Column extraction drops to vector without error
+	colVec = prepVec[, "wt_cont1"]
+	expect_true(is.numeric(colVec))
+
+	# Unnamed length-2 vector remains interval censoring (backward compatibility)
+	prepInt = umx_make_double_entry_data(sub, cols = list(wt = c(-0.5, 0.5)), sep = "")
+	expect_equal(attr(prepInt, "umxDoubleEntry")$pairs[[1]]$side, "interval")
+	expect_false(isTRUE(attr(prepInt, "umxDoubleEntry")$pairs[[1]]$fixable))
+
+	# Print helper handles 2-sided cuts without error
+	expect_error(umxPrint_double_entry_data(prepVec), NA)
+})
+
+test_that("two-sided umxACE_DE recovers ACE parameters and produces exact unit-space mxRefModels df", {
+	set.seed(20261)
+	nMZ = 350
+	nDZ = 350
+	muTrue = 10
+	aTrue = sqrt(4.5)
+	cTrue = sqrt(1.8)
+	eTrue = sqrt(2.7)
+	cutL = 7.5
+	cutU = 12.5
+
+	aMZ = rnorm(nMZ, 0, aTrue)
+	cMZ = rnorm(nMZ, 0, cTrue)
+	mzLat = data.frame(
+		zyg = "MZ",
+		y1 = muTrue + aMZ + cMZ + rnorm(nMZ, 0, eTrue),
+		y2 = muTrue + aMZ + cMZ + rnorm(nMZ, 0, eTrue),
+		stringsAsFactors = FALSE
+	)
+	aDZShared = rnorm(nDZ, 0, aTrue * sqrt(0.5))
+	cDZ = rnorm(nDZ, 0, cTrue)
+	dzLat = data.frame(
+		zyg = "DZ",
+		y1 = muTrue + aDZShared + rnorm(nDZ, 0, aTrue * sqrt(0.5)) + cDZ + rnorm(nDZ, 0, eTrue),
+		y2 = muTrue + aDZShared + rnorm(nDZ, 0, aTrue * sqrt(0.5)) + cDZ + rnorm(nDZ, 0, eTrue),
+		stringsAsFactors = FALSE
+	)
+	allDat = rbind(mzLat, dzLat)
+	prep = umx_make_double_entry_data(allDat, cols = list(y = c(lower = cutL, upper = cutU)), sep = "")
+	mzData = prep[prep$zyg == "MZ", ]
+	dzData = prep[prep$zyg == "DZ", ]
+
+	# Free two-sided thresholds build check (no fit)
+	mFree = umxACE_DE(
+		selDVs = c("y_cont", "y_cens"), sep = "",
+		mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "no", autoRun = FALSE, addCI = FALSE
+	)
+	expect_true(all(mFree$top$deviations_for_thresh$free[1:2, 1]))
+	expect_equal(as.numeric(mFree$top$deviations_for_thresh$lbound[2, 1]), 1e-4)
+	expect_equal(as.numeric(mFree$top$deviations_for_thresh$values[1:2, 1]), c(cutL, cutU - cutL))
+
+	# Fixed two-sided thresholds fit & recovery
+	mFix = umxACE_DE(
+		selDVs = c("y_cont", "y_cens"), sep = "",
+		mzData = mzData, dzData = dzData,
+		fixCensorThresholds = "auto", addCI = FALSE
+	)
+	expect_equal(as.integer(mFix$output$status$code), 0L)
+	expect_true(isTRUE(attr(mFix, "umxDE")$fixedCensorThresholds))
+	expect_equal(attr(mFix, "umxDE")$fixedCuts[["y_cens"]], c(lower = cutL, upper = cutU))
+	expect_false(any(mFix$top$deviations_for_thresh$free[1:2, ]))
+	expect_equal(as.numeric(mFix$top$deviations_for_thresh$values[1:2, 1]), c(cutL, cutU - cutL))
+
+	# Parameter recovery
+	meanHat = as.numeric(mFix$top$expMean$values[1, "y_cont1"])
+	a2Hat = as.numeric(mFix$top$a$values[1, 1])^2
+	c2Hat = as.numeric(mFix$top$c$values[1, 1])^2
+	e2Hat = as.numeric(mFix$top$e$values[1, 1])^2
+	vTotHat = a2Hat + c2Hat + e2Hat
+	expect_lt(abs(meanHat - muTrue), 0.45)
+	expect_lt(abs(vTotHat - (aTrue^2 + cTrue^2 + eTrue^2)), 1.4)
+	expect_lt(abs(a2Hat / vTotHat - 0.50), 0.25)
+
+	expect_error(umxSummary(mFix), NA)
+
+	# Unit-space multigroup mxRefModels: 2 groups x 2 twin units
+	# satPar = 2 * (2*3/2 + 2) = 10, indPar = 2 * (2*2) = 8, ACE has 4 free params -> ChiDoF = 6
+	refs = mxRefModels(mFix, run = TRUE)
+	sm = summary(mFix, refModels = refs)
+	expect_equal(as.integer(sm$saturatedParameters), 10L)
+	expect_equal(as.integer(sm$independenceParameters), 8L)
+	expect_equal(as.integer(sm$ChiDoF), 6L)
+	expect_true(is.finite(sm$CFI) && sm$CFI >= 0.95)
+	expect_true(is.finite(sm$RMSEA) && sm$RMSEA >= 0 && sm$RMSEA < 0.08)
+})
