@@ -73,10 +73,14 @@
 #'
 #' **Collating several calls**
 #'
-#' Pass `collate = "init"` on your first `umxCompare()` call (or call bare `umxCompare(collate = "init")`) to start a store. Each subsequent `umxCompare()` call (default `collate = "auto"`) appends its table, including calls with `silent = TRUE`. Call `umxCompare(collate = "show")` (or `umxCompare(m2, m3, collate = "show")`) to print the stacked table without clearing the store, and `umxCompare(collate = "off")` to stop collating. The first table fixes the column names and the engine (ML, MLR, or WLS); a later table that does not match is refused. \eqn{\Delta} AIC stays the value from the call that made the row.
+#' Pass `collate = "init"` on your first `umxCompare()` call (or call bare `umxCompare(collate = "init")`) to start a store. Each subsequent `umxCompare()` call (default `collate = "auto"`) appends its table, including calls with `silent = TRUE`. Call `umxCompare(collate = "show")` (or `umxCompare(m2, m3, collate = "show")`) to print the stacked table without clearing the store, and `umxCompare(collate = "off")` to stop collating. The first table fixes the column names and the engine (ML, MLR, WLS, or SLODR); a later table that does not match is refused. \eqn{\Delta} AIC stays the value from the call that made the row.
 #'
-#' @param base The base [OpenMx::mxModel()] for comparison
-#' @param comparison The model (or list of models) which will be compared for fit with the base model (can be empty)
+#' **Comparing `umxSLODR` objects**
+#'
+#' When passed one or more `"umxSLODR"` objects returned by [umxSLODR()] (directly or via `c()`), `umxCompare()` builds a canonical one-row-per-model summary table containing `Model`, `N`, `Gauss_L2`, `SHASH_L2`, `R2_gM2`, `R2_gP2`, `g_Skew`, `d2LL_SLODR`, APA-formatted `p_SLODR` and `p_Skew`, and maximum optimizer `Status`, and supports the same `collate = "init" | "auto" | "show" | "off"` workflow. Mixing `"umxSLODR"` objects with `MxModel` objects in one call or collation store is refused.
+#'
+#' @param base The base [OpenMx::mxModel()] (or `"umxSLODR"` object, or list of such objects) for comparison
+#' @param comparison The model (or list of models, or `"umxSLODR"` object(s)) which will be compared for fit with the base model (can be empty)
 #' @param all Whether to make all possible comparisons if there is more than one base model (defaults to T)
 #' @param digits rounding for p-values etc.
 #' @param report "markdown" (default), "inline" (a sentence suitable for inclusion in a paper), or "html".
@@ -153,6 +157,77 @@ umxCompare <- function(base = NULL, comparison = NULL, all = TRUE, digits = 3, r
 			return(xmu_collate_tables("off"))
 		}
 	}
+
+	# Native umxSLODR comparison and collation branch
+	collectSlodr = function(obj) {
+		if (is.null(obj)) {
+			return(list())
+		}
+		if (inherits(obj, "umxSLODR")) {
+			return(list(obj))
+		}
+		if (is.list(obj)) {
+			out = list()
+			for (el in obj) {
+				if (is.null(el)) next
+				subItems = collectSlodr(el)
+				for (sEl in subItems) {
+					out[[length(out) + 1L]] = sEl
+				}
+			}
+			return(out)
+		}
+		list(obj)
+	}
+	slodrItems = c(collectSlodr(base), collectSlodr(comparison))
+	nSlodr = 0L
+	for (item in slodrItems) {
+		if (inherits(item, "umxSLODR")) {
+			nSlodr = nSlodr + 1L
+		}
+	}
+	if (nSlodr > 0L) {
+		if (inherits(all, "umxSLODR")) {
+			stop("Provide all comparison models as a c() (You provided a umxSLODR object as input to 'all', and I'm guessing that's a mistake)")
+		}
+		if (is.null(base)) {
+			stop("You must provide at least a base model for umxCompare")
+		}
+		if (nSlodr != length(slodrItems)) {
+			stop("Cannot mix umxSLODR objects and MxModel objects in one umxCompare() call.")
+		}
+		if (collate == "show" && is.null(getOption("umx_table_collate"))) {
+			stop("No comparison table store is active. Start one with umxCompare(..., collate = 'init') before using collate = 'show'.")
+		}
+		effectiveSilent = silent || (collate == "show")
+		slodrTab = data.frame()
+		for (slodrObj in slodrItems) {
+			rowDf = xmu_slodr_summary_row(slodrObj, digits = digits)
+			if (nrow(slodrTab) == 0L) {
+				slodrTab = rowDf
+			} else {
+				slodrTab = rbind(slodrTab, rowDf)
+			}
+		}
+		rownames(slodrTab) = NULL
+		slodrReport = if (report == "inline") "markdown" else report
+		if (!effectiveSilent) {
+			umx_print(slodrTab, digits = digits, caption = "SLODR Model Comparison", report = slodrReport, file = file)
+		}
+		if (collate == "init") {
+			xmu_collate_tables("init")
+		} else if (collate == "off") {
+			xmu_collate_tables("off")
+		}
+		if (!is.null(getOption("umx_table_collate"))) {
+			xmu_collate_tables("add", table = slodrTab, engine = "SLODR")
+		}
+		if (collate == "show") {
+			return(xmu_collate_tables("show", report = showReport, digits = digits, file = file))
+		}
+		return(invisible(slodrTab))
+	}
+
 	if(umx_is_MxModel(all)){
 		stop("Provide all comparison models as a c() (You provided a model as input to 'all', and I'm guessing that's a mistake)")
 	}

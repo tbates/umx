@@ -1362,7 +1362,7 @@ umxSummaryNLCFA <- function(model, digits = 3, showDiagnostics = TRUE, ...) {
 	)
 	umx_print(fitRow, digits = digits, caption = paste0("Model Fit Summary for '", model$name, "'"))
 
-	if (!is.null(model$epsG)) {
+	if (isFreeSkew) {
 		latRow = data.frame(
 			epsG    = latMom$epsG,
 			epsG_SE = latMom$epsG_SE,
@@ -1392,7 +1392,9 @@ umxSummaryNLCFA <- function(model, digits = 3, showDiagnostics = TRUE, ...) {
 		parTab$tau1 = tau1Vals
 		parTab$tau1_SE = tau1Se
 	}
-	umx_print(parTab, digits = digits, caption = "Indicator Parameters and Implied g Variance Share (g = -2, 0, +2 SD)")
+	parDisp = parTab
+	parDisp$lam2_p = umx_APA_pval(parDisp$lam2_p, min = 1 / 10^digits, digits = digits, addComparison = NA)
+	umx_print(parDisp, digits = digits, caption = "Indicator Parameters and Implied g Variance Share (g = -2, 0, +2 SD)")
 
 	# Reconstruct censoring diagnostics for either native bounds or DE dupMat
 	if (inherits(model$fitfunction, "MxFitFunctionNLCFA")) {
@@ -1592,7 +1594,7 @@ plot.MxModelNLCFA <- umxPlotNLCFA
 #' @param optimizer Optional OpenMx optimizer name (restored on exit).
 #' @param digits Decimal places for printed comparison table (default `3`).
 #' @param verbose Logical; print model-building messages (default `FALSE`).
-#' @return An S3 list of class `"umxSLODR"` with elements `models` (the 4 fitted `MxModelNLCFA` objects), `comparison` (fit and summary table), `tests` (the 3 decisive LRT rows), and `diagnostics` (observed skew/kurtosis/ceiling table).
+#' @return An S3 list of class `"umxSLODR"` with elements `name` (model label prefix), `models` (the 4 fitted `MxModelNLCFA` objects), `comparison` (fit and summary table), `tests` (the 3 decisive LRT rows), `diagnostics` (observed skew/kurtosis/ceiling table), and `digits` (default display precision).
 #' @export
 #' @family Core Model Building Functions
 #' @seealso [umxNLCFA()], [umxSummaryNLCFA()], [umxPlotNLCFA()], [umx_make_double_entry_data()]
@@ -1776,6 +1778,7 @@ umxSLODR <- function(selDVs, data, name = "SLODR",
 	}
 
 	res = list(
+		name        = name,
 		models      = modelList,
 		comparison  = compTab,
 		tests       = lrtTab,
@@ -1799,9 +1802,209 @@ print.umxSLODR <- function(x, digits = NULL, ...) {
 	if (is.null(digits)) {
 		digits = if (!is.null(x$digits)) x$digits else 3
 	}
-	umx_print(x$comparison, digits = digits, caption = "Four-Model Nested SLODR Comparison (Shared Quadrature Grid)")
-	umx_print(x$tests, digits = digits, caption = "Nested Likelihood-Ratio Tests")
+	compCaption = if (!is.null(x$name) && length(x$name) == 1L && nzchar(x$name)) {
+		paste0("Four-Model Nested SLODR Comparison: '", x$name, "'")
+	} else {
+		"Four-Model Nested SLODR Comparison (Shared Quadrature Grid)"
+	}
+	testsDisp = x$tests
+	testsDisp$p = umx_APA_pval(testsDisp$p, min = 1 / 10^digits, digits = digits, addComparison = NA)
+	umx_print(x$comparison, digits = digits, caption = compCaption)
+	umx_print(testsDisp, digits = digits, caption = "Nested Likelihood-Ratio Tests")
 	invisible(x)
+}
+
+#' Combine umxSLODR objects into a list
+#'
+#' @description
+#' Prevents base [c()] from flattening the internal list slots of `"umxSLODR"` objects
+#' so calls such as `umxCompare(m1, c(m2, m3))` work identically to `MxModel` comparisons.
+#'
+#' @param ... One or more `"umxSLODR"` objects (or lists of `"umxSLODR"` objects).
+#' @return A plain `list` of `"umxSLODR"` objects.
+#' @export
+#' @method c umxSLODR
+#' @family Model Summary and Comparison
+#' @seealso [umxSLODR()], [umxCompare()], [umxSummary.umxSLODR()]
+c.umxSLODR <- function(...) {
+	args = list(...)
+	out = list()
+	collectInto = function(item) {
+		if (is.null(item)) {
+			return(invisible(NULL))
+		}
+		if (inherits(item, "umxSLODR")) {
+			out[[length(out) + 1L]] <<- item
+			return(invisible(NULL))
+		}
+		if (is.list(item)) {
+			for (subItem in item) {
+				collectInto(subItem)
+			}
+			return(invisible(NULL))
+		}
+		stop("All arguments to c() for umxSLODR objects must be umxSLODR objects (or lists of umxSLODR objects).")
+	}
+	for (arg in args) {
+		collectInto(arg)
+	}
+	out
+}
+
+#' Build one canonical summary row for a umxSLODR object
+#'
+#' @description
+#' Extracts the standardized quadratic loadings, implied \eqn{g} variance shares,
+#' latent skewness, nested likelihood-ratio tests, and optimizer status from a
+#' single `"umxSLODR"` object into a one-row `data.frame` for [umxCompare()] and
+#' [umxSummary.umxSLODR()].
+#'
+#' @param x A `"umxSLODR"` object returned by [umxSLODR()].
+#' @param digits Decimal places for APA-formatted *p*-values (default `3`).
+#' @return A one-row `data.frame` with columns `Model`, `N`, `Gauss_L2`, `SHASH_L2`,
+#' `R2_gM2`, `R2_gP2`, `g_Skew`, `d2LL_SLODR`, `p_SLODR`, `p_Skew`, and `Status`.
+#' @keywords internal
+#' @family xmu internal not for end user
+#' @seealso [umxSLODR()], [umxCompare()], [umxSummary.umxSLODR()]
+xmu_slodr_summary_row <- function(x, digits = 3) {
+	if (!inherits(x, "umxSLODR")) {
+		stop("x must be a 'umxSLODR' object returned by umxSLODR().")
+	}
+	modelName = NA_character_
+	if (!is.null(x$name) && length(x$name) == 1L && !is.na(x$name) && nzchar(x$name)) {
+		modelName = as.character(x$name)
+	} else if (!is.null(x$models$linear_gauss$name) && nzchar(x$models$linear_gauss$name)) {
+		modelName = sub("_LinGauss$", "", as.character(x$models$linear_gauss$name))
+	} else {
+		modelName = "SLODR"
+	}
+
+	nObs = NA_integer_
+	if (!is.null(x$models$linear_gauss)) {
+		sLin = summary(x$models$linear_gauss)
+		if (!is.null(sLin$numObs) && length(sLin$numObs) == 1L && is.finite(sLin$numObs)) {
+			nObs = as.integer(sLin$numObs)
+		} else if (!is.null(x$models$linear_gauss$data$observed)) {
+			nObs = as.integer(nrow(x$models$linear_gauss$data$observed))
+		}
+	}
+
+	comp = x$comparison
+	iGauss = which(comp$Model == "NLCFA-Gauss")
+	iShash = which(comp$Model == "NLCFA-SHASH")
+	gaussL2 = if (length(iGauss) == 1L) comp$mean_L2_std[iGauss] else NA_real_
+	shashL2 = if (length(iShash) == 1L) comp$mean_L2_std[iShash] else NA_real_
+	r2Low   = if (length(iShash) == 1L) comp$R2_gM2[iShash]      else NA_real_
+	r2High  = if (length(iShash) == 1L) comp$R2_gP2[iShash]      else NA_real_
+	gSkew   = if (length(iShash) == 1L) comp$g_Skew[iShash]      else NA_real_
+
+	tests = x$tests
+	iSlodr = which(tests$Test == "SLODR Beyond Skew (NLCFA-SHASH vs Linear-SHASH)")
+	iSkew  = which(tests$Test == "Latent g Skewness (Linear-SHASH vs Linear-Gauss)")
+	d2llSlodr = if (length(iSlodr) == 1L) tests$dMinus2LL[iSlodr] else NA_real_
+	pSlodrRaw = if (length(iSlodr) == 1L) tests$p[iSlodr]         else NA_real_
+	pSkewRaw  = if (length(iSkew)  == 1L) tests$p[iSkew]          else NA_real_
+	pSlodr = umx_APA_pval(pSlodrRaw, min = 1 / 10^digits, digits = digits, addComparison = NA)
+	pSkew  = umx_APA_pval(pSkewRaw,  min = 1 / 10^digits, digits = digits, addComparison = NA)
+
+	statusVals = comp$Status[is.finite(comp$Status)]
+	maxStatus = if (length(statusVals) > 0L) as.integer(max(statusVals)) else NA_integer_
+
+	data.frame(
+		Model      = modelName,
+		N          = nObs,
+		Gauss_L2   = gaussL2,
+		SHASH_L2   = shashL2,
+		R2_gM2     = r2Low,
+		R2_gP2     = r2High,
+		g_Skew     = gSkew,
+		d2LL_SLODR = d2llSlodr,
+		p_SLODR    = pSlodr,
+		p_Skew     = pSkew,
+		Status     = maxStatus,
+		stringsAsFactors = FALSE
+	)
+}
+
+#' Summarize one or more umxSLODR objects
+#'
+#' @description
+#' Summarizes a single `"umxSLODR"` object (either its four-model nested comparison
+#' and APA-formatted likelihood-ratio tests, or one specific submodel via `which`),
+#' or stacks multiple `"umxSLODR"` objects into a publication comparison table via
+#' [umxCompare()].
+#'
+#' @param model A `"umxSLODR"` object returned by [umxSLODR()].
+#' @param ... Optional additional `"umxSLODR"` objects (or lists of `"umxSLODR"` objects)
+#' to summarize side by side via [umxCompare()]. Also accepts `showNote = FALSE` when
+#' called through [umxSummary()].
+#' @param which Optional submodel name (`"nlcfa_shash"`, `"nlcfa_gauss"`, `"linear_shash"`,
+#' or `"linear_gauss"`) to pass directly to [umxSummaryNLCFA()] when summarizing a single
+#' `"umxSLODR"` object (default `NULL`).
+#' @param digits Decimal places for display and APA *p*-values (default `model$digits` or `3`).
+#' @param report Output format passed to [umx_print()] or [umxCompare()]: `"markdown"` (default) or `"html"`.
+#' @param silent Logical; suppress printing when `TRUE` (default `FALSE`).
+#' @param file Output HTML filename when `report = "html"` (default `"tmp.html"`).
+#' @return For a single `"umxSLODR"` with `which = NULL`, invisibly returns `model`.
+#' When `which` is specified, invisibly returns the list from [umxSummaryNLCFA()].
+#' When additional `"umxSLODR"` objects are supplied via `...`, invisibly returns the
+#' stacked comparison `data.frame` from [umxCompare()].
+#' @export
+#' @method umxSummary umxSLODR
+#' @family Model Summary and Comparison
+#' @seealso [umxSLODR()], [umxSummaryNLCFA()], [umxCompare()], [umxSummary()]
+umxSummary.umxSLODR <- function(model, ..., which = NULL, digits = NULL, report = c("markdown", "html"), silent = FALSE, file = "tmp.html") {
+	report = match.arg(report)
+	if (is.null(digits)) {
+		digits = if (!is.null(model$digits)) model$digits else 3
+	}
+
+	dots = list(...)
+	if ("showNote" %in% names(dots)) {
+		dots$showNote = NULL
+	}
+	extraModels = list()
+	for (dItem in dots) {
+		if (is.null(dItem)) next
+		if (inherits(dItem, "umxSLODR")) {
+			extraModels[[length(extraModels) + 1L]] = dItem
+		} else if (is.list(dItem)) {
+			for (subItem in dItem) {
+				if (inherits(subItem, "umxSLODR")) {
+					extraModels[[length(extraModels) + 1L]] = subItem
+				} else {
+					stop("All additional models passed to umxSummary.umxSLODR() must be umxSLODR objects.")
+				}
+			}
+		} else {
+			stop("All additional models passed to umxSummary.umxSLODR() must be umxSLODR objects.")
+		}
+	}
+
+	if (length(extraModels) > 0L) {
+		if (!is.null(which)) {
+			stop("Cannot specify 'which' when summarizing multiple umxSLODR objects.")
+		}
+		return(umxCompare(base = model, comparison = extraModels, digits = digits, report = report, silent = silent, file = file))
+	}
+
+	if (!is.null(which)) {
+		which = match.arg(which, c("nlcfa_shash", "nlcfa_gauss", "linear_shash", "linear_gauss"))
+		return(umxSummaryNLCFA(model$models[[which]], digits = digits))
+	}
+
+	if (!isTRUE(silent)) {
+		compCaption = if (!is.null(model$name) && length(model$name) == 1L && nzchar(model$name)) {
+			paste0("Four-Model Nested SLODR Comparison: '", model$name, "'")
+		} else {
+			"Four-Model Nested SLODR Comparison (Shared Quadrature Grid)"
+		}
+		testsDisp = model$tests
+		testsDisp$p = umx_APA_pval(testsDisp$p, min = 1 / 10^digits, digits = digits, addComparison = NA)
+		umx_print(model$comparison, digits = digits, caption = compCaption, report = report, file = file)
+		umx_print(testsDisp, digits = digits, caption = "Nested Likelihood-Ratio Tests", report = report, file = file)
+	}
+	invisible(model)
 }
 
 #' Plot a umxSLODR object

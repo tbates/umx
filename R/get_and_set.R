@@ -206,7 +206,7 @@ xmu_collate_reliabilities <- function(action = c("show", "init", "add", "print",
 #'
 #' Start a store with `umxCompare(..., collate = "init")`, run comparisons, then show the stacked table with `umxCompare(collate = "show")`. While the store is active, each [umxCompare()] appends the table it already built, including a call with `silent = TRUE`.
 #'
-#' The first table fixes the column names and the engine (`"ML"`, `"MLR"`, or `"WLS"`). A later table with different columns, or a different engine, is not stored. [umxCompare()] stops on that call. `"init"` starts a new store.
+#' The first table fixes the column names and the engine (`"ML"`, `"MLR"`, `"WLS"`, or `"SLODR"`). A later table with different columns, or a different engine, is not stored. [umxCompare()] stops on that call. `"init"` starts a new store.
 #'
 #' Every data row is kept. A chained pair of calls, `umxCompare(m1, m2)` then `umxCompare(m2, m3)`, has four rows: `m1`, `m2` against `m1`, `m2` again as the next baseline, and `m3` against `m2`. The second `m2` row is the baseline for the second call.
 #'
@@ -220,7 +220,7 @@ xmu_collate_reliabilities <- function(action = c("show", "init", "add", "print",
 #'
 #' @param action One of `"init"` (start or clear the store), `"add"` (append one comparison table), `"show"` (print and return the stacked table), or `"off"` (drop the store). `"print"` is an alias of `"show"`. Default `"show"`.
 #' @param table A `data.frame` to append. Required when `action = "add"`. [umxCompare()] passes the table it returns.
-#' @param engine Fit engine of `table`: `"ML"`, `"MLR"`, or `"WLS"`. Required for a check against the stored engine. `NULL` checks columns only. [umxCompare()] sets this.
+#' @param engine Fit engine of `table`: `"ML"`, `"MLR"`, `"WLS"`, or `"SLODR"`. Required for a check against the stored engine. `NULL` checks columns only. [umxCompare()] sets this.
 #' @param report Format for `"show"`: `"markdown"` or `"html"`.
 #' @param digits Decimal places for the printed table at `"show"` (default 3). Display only.
 #' @param file File for `report = "html"`. Passed to [umx_print()]. Default `"tmp.html"`.
@@ -265,8 +265,8 @@ xmu_collate_tables <- function(action = c("show", "init", "add", "print", "off")
 			stop("When action = 'add', table must have columns.")
 		}
 		if (!is.null(engine)) {
-			if (length(engine) != 1 || !is.character(engine) || is.na(engine) || !(engine %in% c("ML", "MLR", "WLS"))) {
-				stop("When action = 'add', engine must be one of 'ML', 'MLR', or 'WLS'.")
+			if (length(engine) != 1 || !is.character(engine) || is.na(engine) || !(engine %in% c("ML", "MLR", "WLS", "SLODR"))) {
+				stop("When action = 'add', engine must be one of 'ML', 'MLR', 'WLS', or 'SLODR'.")
 			}
 		}
 
@@ -336,7 +336,11 @@ xmu_collate_tables <- function(action = c("show", "init", "add", "print", "off")
 			return(invisible(data.frame()))
 		}
 		umx_print(store$table, digits = digits, zero.print = "0", caption = "Collated model comparisons", report = report, file = file)
-		cat("\n*Note*: Rows are stacked in call order. A difference on a row belongs to the comparison named in that row ('Compare with Model' or 'Compared_to'). A baseline row leaves that cell blank. Delta AIC is the change from the baseline of the call that produced the row, not from the first row of this table.\n")
+		if (!is.na(store$engine) && store$engine == "SLODR") {
+			cat("\n*Note*: Rows are stacked in call order. Each row summarizes one umxSLODR() run with NLCFA-Gauss and NLCFA-SHASH mean standardized quadratic loadings (Gauss_L2, SHASH_L2), implied g variance shares at g = -2 and +2 SD (R2_gM2, R2_gP2), latent g skewness (g_Skew), and nested likelihood-ratio tests (d2LL_SLODR, p_SLODR, p_Skew).\n")
+		} else {
+			cat("\n*Note*: Rows are stacked in call order. A difference on a row belongs to the comparison named in that row ('Compare with Model' or 'Compared_to'). A baseline row leaves that cell blank. Delta AIC is the change from the baseline of the call that produced the row, not from the first row of this table.\n")
+		}
 		if (!is.na(store$engine) && store$engine == "MLR" && length(store$robustScalingFactors) > 0) {
 			parts = character()
 			scalingNames = names(store$robustScalingFactors)

@@ -757,3 +757,110 @@ test_that("Tier 3G: Two-sided 3-level DE invariance across mixture, nlcfa transl
 	lam1MixHat = as.numeric(mMixFit$lam1$values)
 	expect_lt(max(abs(lam1MixHat - lam1True)), 0.20)
 })
+
+
+# =============================================================================
+# Tier 4: umxSLODR reporting, APA p-values, S3 c()/umxSummary(), umxCompare()
+# =============================================================================
+test_that("Tier 4: umxSLODR/umxNLCFA APA p-values, fixed-zero SHASH hiding, c(), umxSummary(), and umxCompare() collation", {
+	oldStore = getOption("umx_table_collate")
+	on.exit(options(umx_table_collate = oldStore), add = TRUE)
+	options(umx_table_collate = NULL)
+
+	set.seed(202604)
+	n = 500L
+	zRaw = stats::rnorm(n)
+	# Strongly skewed latent factor plus negative quadratic curvature so LRT and Wald p-values are < 0.001
+	gRaw = zRaw - 0.35 * (zRaw^2 - 1)
+	g = as.numeric(scale(gRaw))
+	dfSlodr = data.frame(
+		y1 = 0.85 * g - 0.22 * (g^2 - 1) + stats::rnorm(n, 0, 0.45),
+		y2 = 0.80 * g - 0.20 * (g^2 - 1) + stats::rnorm(n, 0, 0.45),
+		y3 = 0.78 * g - 0.18 * (g^2 - 1) + stats::rnorm(n, 0, 0.45),
+		y4 = 0.75 * g - 0.16 * (g^2 - 1) + stats::rnorm(n, 0, 0.45)
+	)
+	selDVs = c("y1", "y2", "y3", "y4")
+
+	capture.output({
+		s1 = umxSLODR(selDVs = selDVs, data = dfSlodr, name = "WaveA", Q = 15L)
+		s2 = umxSLODR(selDVs = selDVs, data = dfSlodr[1:400, ], name = "WaveB", Q = 15L)
+		s3 = umxSLODR(selDVs = selDVs, data = dfSlodr[101:500, ], name = "WaveC", Q = 15L)
+	})
+
+	expect_equal(s1$name, "WaveA")
+	expect_true(is.numeric(s1$tests$p))
+	expect_lt(min(s1$tests$p, na.rm = TRUE), 0.001)
+
+	# 1. print.umxSLODR() formats tiny p-values as "< 0.001" (never literal "|0 |") and keeps x$tests$p numeric
+	outPrint = capture.output({ retPrint = print(s1) })
+	expect_identical(retPrint, s1)
+	expect_true(any(grepl("Four-Model Nested SLODR Comparison: 'WaveA'", outPrint, fixed = TRUE)))
+	expect_true(any(grepl("< 0.001", outPrint, fixed = TRUE)))
+	expect_false(any(grepl("\\|0\\s*\\|$", outPrint)))
+	expect_true(is.numeric(s1$tests$p))
+
+	# 2. umxSummaryNLCFA() omits SHASH table when freeSkewG = FALSE, shows it when freeSkewG = TRUE, and formats lam2_p
+	outGauss = capture.output({ sumGauss = umxSummaryNLCFA(s1$models$nlcfa_gauss, showDiagnostics = FALSE) })
+	expect_false(any(grepl("Standardized SHASH Latent Factor", outGauss, fixed = TRUE)))
+	expect_true(is.numeric(sumGauss$parameters$lam2_p))
+	expect_lt(min(sumGauss$parameters$lam2_p, na.rm = TRUE), 0.001)
+	expect_true(any(grepl("< 0.001", outGauss, fixed = TRUE)))
+
+	outShash = capture.output({ sumShash = umxSummaryNLCFA(s1$models$nlcfa_shash, showDiagnostics = FALSE) })
+	expect_true(any(grepl("Standardized SHASH Latent Factor", outShash, fixed = TRUE)))
+	expect_true(is.numeric(sumShash$parameters$lam2_p))
+
+	# 3. c.umxSLODR() preserves umxSLODR objects as a list and rejects non-umxSLODR items
+	pairList = c(s2, s3)
+	expect_true(is.list(pairList))
+	expect_equal(length(pairList), 2L)
+	expect_s3_class(pairList[[1L]], "umxSLODR")
+	expect_s3_class(pairList[[2L]], "umxSLODR")
+	expect_error(c(s1, s1$models$linear_gauss), "umxSLODR")
+
+	# 4. umxCompare() direct and c() forms plus collate = init / auto / show / off
+	outCmp2 = capture.output({ tabCmp2 = umxCompare(s1, s2) })
+	expect_equal(nrow(tabCmp2), 2L)
+	expect_equal(tabCmp2$Model, c("WaveA", "WaveB"))
+	expect_equal(tabCmp2$N, c(500L, 400L))
+	expect_true(all(c("Model", "N", "Gauss_L2", "SHASH_L2", "R2_gM2", "R2_gP2", "g_Skew", "d2LL_SLODR", "p_SLODR", "p_Skew", "Status") %in% names(tabCmp2)))
+	expect_true(any(grepl("< 0.001", c(tabCmp2$p_SLODR, tabCmp2$p_Skew), fixed = TRUE)))
+	expect_true(any(grepl("SLODR Model Comparison", outCmp2, fixed = TRUE)))
+
+	capture.output({ tabCmp3 = umxCompare(s1, c(s2, s3)) })
+	expect_equal(nrow(tabCmp3), 3L)
+	expect_equal(tabCmp3$Model, c("WaveA", "WaveB", "WaveC"))
+
+	capture.output({ umxCompare(s1, collate = "init") })
+	capture.output({ umxCompare(s2) })
+	capture.output({ umxCompare(s3) })
+	outCollate = capture.output({ tabCollate = umxCompare(collate = "show") })
+	expect_equal(tabCollate, tabCmp3)
+	expect_true(any(grepl("NLCFA-Gauss and NLCFA-SHASH", outCollate, fixed = TRUE)))
+
+	# Mixed ML + SLODR collation fails cleanly while preserving SLODR store
+	mRam = umxRAM("ram_mix", data = dfSlodr[, c("y1", "y2")],
+		umxPath("y1", to = "y2"),
+		umxPath(v.m. = c("y1", "y2"))
+	)
+	expect_error(umxCompare(mRam, mRam, silent = TRUE), "cannot stack|storing SLODR")
+	expect_null(umxCompare(collate = "off"))
+	expect_null(getOption("umx_table_collate"))
+
+	# Mixed MxModel + umxSLODR in a single umxCompare() call fails cleanly
+	expect_error(umxCompare(s1, mRam), "Cannot mix umxSLODR")
+	expect_error(umxCompare(mRam, s1), "Cannot mix umxSLODR")
+
+	# 5. umxSummary() S3 dispatch for single, submodel (which), and multiple umxSLODR objects
+	outSum1 = capture.output({ retSum1 = umxSummary(s1, showNote = FALSE) })
+	expect_identical(retSum1, s1)
+	expect_true(any(grepl("Four-Model Nested SLODR Comparison: 'WaveA'", outSum1, fixed = TRUE)))
+
+	outSumSub = capture.output({ retSumSub = umxSummary(s1, which = "nlcfa_shash", showNote = FALSE) })
+	expect_true(is.list(retSumSub))
+	expect_true(any(grepl("Standardized SHASH Latent Factor", outSumSub, fixed = TRUE)))
+
+	capture.output({ tabSumMulti = umxSummary(s1, s2, s3, showNote = FALSE) })
+	expect_equal(tabSumMulti, tabCmp3)
+})
+

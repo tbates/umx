@@ -1454,6 +1454,7 @@ umxSummary <- function(model, ...){
 			MxModelGxEbiv = "umxSummaryGxEbiv", MxModelLGCM = "umxSummaryLGCM",
 			MxModelSexLim = "umxSummarySexLim", MxModelSimplex = "umxSummarySimplex",
 			MxLISRELModel = "umxSummary.MxLISRELModel", MxModelGLM = "umxSummary.MxModelGLM",
+			MxModelNLCFA = "umxSummaryNLCFA", umxSLODR = "umxSummary.umxSLODR",
 			MxModel = "umxSummary.MxModel", MxRAMModel = "umxSummary.MxModel",
 			MxModelGSEM = "umxSummary.MxModel", MxData = "umxSummary.MxDataStatic",
 			MxDataStatic = "umxSummary.MxDataStatic", list = "umxSummary.list")
