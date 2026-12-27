@@ -46,6 +46,7 @@ head(tmp[, c("BMIS4", "BMIS4_NT")]
 Other File Functions:
 \code{\link[=dl_from_dropbox]{dl_from_dropbox()}},
 \code{\link{umx}},
+\code{\link[=umx_file_base]{umx_file_base()}},
 \code{\link[=umx_make_sql_from_excel]{umx_make_sql_from_excel()}},
 \code{\link[=umx_move_file]{umx_move_file()}},
 \code{\link[=umx_open]{umx_open()}},

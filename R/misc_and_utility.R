@@ -1221,7 +1221,6 @@ umxVersion <- function (model = NULL, min = NULL, verbose = TRUE, return = c("um
 	if (verbose) {
 		msg = paste0("umx version: ", umx_vers)
 		message(msg)
-		message("umx path: ", find.package("umx"))
 	}
 	if(!is.null(min)){
 		if (is.numeric(min) && length(min) == 1L) {
@@ -1250,10 +1249,11 @@ umxVersion <- function (model = NULL, min = NULL, verbose = TRUE, return = c("um
 		} else {
 			message("Update OpenMx: install.OpenMx(\"GenomicMx\") or install.OpenMx(\"CRAN\")")
 		}
+		message("umx path: ", find.package("umx"))
 		message("OpenMx path: ", find.package("OpenMx"))
 	}
 
-	if(return == "umx"){
+	if(return == "umx_vers"){
 		invisible(umx_vers)
 	} else {
 		invisible(OpenMx_vers)
@@ -1867,6 +1867,105 @@ umx_open <- function(filepath = getwd()) {
 	 # system2(opener, shQuote(filepath)) # possibly more robust.
 	 # check when around multiple machine types
 	}
+}
+
+#' Resolve a base folder or file path across machines
+#'
+#' Given two or more candidate paths (for example, your local Mac path in `me` and a collaborator's PC path or cloud path in `you`, plus any extra paths in `...`), `umx_file_base()` returns the first path that exists on the current machine.
+#'
+#' Trailing slashes are stripped before checking existence so directory checks work consistently on Windows as well as macOS and Linux. When `file` is provided, it is joined onto the matching base folder with [file.path()].
+#'
+#' @param me Character path (typically your local folder or file). Default `""`.
+#' @param you Character path (typically a collaborator's or cloud folder or file). Default `""`.
+#' @param ... Optional additional candidate character paths (positional or named, e.g., `student = "C:/Users/..."`).
+#' @param file Optional relative filename or subpath to append to the matching base folder (default `NULL`).
+#' @param mustExist Logical (default `TRUE`). When `file` is `NULL`, stops if no candidate exists (`TRUE`) or returns `NA_character_` (`FALSE`). When `file` is supplied, `TRUE` selects the first candidate whose `file.path(cand, file)` exists; `FALSE` selects the first existing base directory and returns `file.path(cand, file)` for files not yet created.
+#' @param normalize Logical (default `FALSE`). If `TRUE`, passes the matched path through [normalizePath()] with `winslash = "/"`.
+#' @return Character scalar containing the resolved path (or `NA_character_` when `file = NULL`, `mustExist = FALSE`, and no candidate exists).
+#' @export
+#' @family File Functions
+#' @references <https://github.com/tbates/umx>, <https://tbates.github.io>
+#' @examples
+#' tmp = tempdir()
+#' umx_file_base(me = "/nonexistent/mac/path", you = tmp)
+#' umx_file_base(me = tmp, you = "C:/nonexistent/pc/path", file = "out.csv", mustExist = FALSE)
+#' \dontrun{
+#' base = umx_file_base(me = "~/bin/ica/papers/Bardach", you = "/home/sandbox/workspace/paper3_bardach")
+#' fn   = umx_file_base(me = "~/bin/ica/papers/Bardach", you = "C:/Users/alex/Bardach", file = "data/data.csv")
+#' }
+umx_file_base <- function(me = "", you = "", ..., file = NULL, mustExist = TRUE, normalize = FALSE) {
+	extra = list(...)
+	candidatePaths = character(0)
+	candidateNames = character(0)
+
+	rawList = c(list(me = me, you = you), extra)
+	rawNames = names(rawList)
+	for (i in seq_along(rawList)) {
+		val = rawList[[i]]
+		if (is.null(val) || length(val) == 0) next
+		val = as.character(val)
+		nm = if (!is.null(rawNames) && nzchar(rawNames[i])) rawNames[i] else ""
+		for (j in seq_along(val)) {
+			if (!is.na(val[j]) && nzchar(trimws(val[j]))) {
+				candidatePaths = c(candidatePaths, val[j])
+				candidateNames = c(candidateNames, nm)
+			}
+		}
+	}
+
+	if (length(candidatePaths) == 0) {
+		stop("umx_file_base: please supply at least one non-empty path in `me`, `you`, or `...`.", call. = FALSE)
+	}
+
+	if (!is.null(file) && (!is.character(file) || length(file) != 1 || is.na(file) || !nzchar(file))) {
+		stop("umx_file_base: `file` must be NULL or a single non-empty character string.", call. = FALSE)
+	}
+
+	matchedPath = NA_character_
+	checkedPaths = character(length(candidatePaths))
+
+	for (i in seq_along(candidatePaths)) {
+		rawCand = candidatePaths[i]
+		if (!grepl("^([A-Za-z]:)?[/\\]+$", rawCand)) rawCand = sub("[/\\]+$", "", rawCand)
+		expCand = path.expand(rawCand)
+		if (!grepl("^([A-Za-z]:)?[/\\]+$", expCand)) expCand = sub("[/\\]+$", "", expCand)
+
+		if (is.null(file)) {
+			checkedPaths[i] = rawCand
+			if (dir.exists(expCand) || file.exists(expCand)) {
+				matchedPath = rawCand
+				break
+			}
+		} else if (isTRUE(mustExist)) {
+			fullRaw = file.path(rawCand, file)
+			fullExp = file.path(expCand, file)
+			checkedPaths[i] = fullRaw
+			if (file.exists(fullExp) || dir.exists(fullExp)) {
+				matchedPath = fullRaw
+				break
+			}
+		} else {
+			checkedPaths[i] = rawCand
+			if (dir.exists(expCand)) {
+				matchedPath = file.path(rawCand, file)
+				break
+			}
+		}
+	}
+
+	if (is.na(matchedPath)) {
+		if (is.null(file) && !isTRUE(mustExist)) {
+			return(NA_character_)
+		}
+		labels = ifelse(nzchar(candidateNames), paste0("  - ", candidateNames, ": ", checkedPaths), paste0("  - ", checkedPaths))
+		msgHeader = if (!is.null(file) && !isTRUE(mustExist)) "umx_file_base: none of the candidate base directories exist:\n" else "umx_file_base: none of the candidate paths exist:\n"
+		stop(paste0(msgHeader, paste(labels, collapse = "\n")), call. = FALSE)
+	}
+
+	if (isTRUE(normalize)) {
+		matchedPath = normalizePath(path.expand(matchedPath), winslash = "/", mustWork = FALSE)
+	}
+	return(matchedPath)
 }
 
 #' umx_check_OS

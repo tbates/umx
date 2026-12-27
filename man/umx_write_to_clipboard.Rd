@@ -27,6 +27,7 @@ umx_write_to_clipboard("hello")
 Other File Functions:
 \code{\link[=dl_from_dropbox]{dl_from_dropbox()}},
 \code{\link{umx}},
+\code{\link[=umx_file_base]{umx_file_base()}},
 \code{\link[=umx_file_load_pseudo]{umx_file_load_pseudo()}},
 \code{\link[=umx_make_sql_from_excel]{umx_make_sql_from_excel()}},
 \code{\link[=umx_move_file]{umx_move_file()}},

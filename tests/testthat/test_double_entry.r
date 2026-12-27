@@ -558,13 +558,18 @@ test_that("two-sided umxACE_DE recovers ACE parameters and produces exact unit-s
 
 	expect_error(umxSummary(mFix), NA)
 
-	# Unit-space multigroup mxRefModels: 2 groups x 2 twin units
-	# satPar = 2 * (2*3/2 + 2) = 10, indPar = 2 * (2*2) = 8, ACE has 4 free params -> ChiDoF = 6
-	refs = mxRefModels(mFix, run = TRUE)
-	sm = summary(mFix, refModels = refs)
-	expect_equal(as.integer(sm$saturatedParameters), 10L)
-	expect_equal(as.integer(sm$independenceParameters), 8L)
-	expect_equal(as.integer(sm$ChiDoF), 6L)
-	expect_true(is.finite(sm$CFI) && sm$CFI >= 0.95)
-	expect_true(is.finite(sm$RMSEA) && sm$RMSEA >= 0 && sm$RMSEA < 0.08)
+	# Unit-space multigroup mxRefModels (requires OpenMx with unit-space multigroup ref models)
+	# 2 groups x 2 twin units: satPar = 2 * (2*3/2 + 2) = 10, indPar = 2 * (2*2) = 8, ACE has 4 free params -> ChiDoF = 6
+	if (exists("generateMultigroupUnitReferenceModels", envir = asNamespace("OpenMx"), inherits = FALSE)) {
+		refs = mxRefModels(mFix, run = TRUE)
+		sm = summary(mFix, refModels = refs)
+		expect_equal(as.integer(sm$saturatedParameters), 10L)
+		expect_equal(as.integer(sm$independenceParameters), 8L)
+		expect_equal(as.integer(sm$ChiDoF), 6L)
+		expect_true(is.finite(sm$CFI) && sm$CFI >= 0.95)
+		expect_true(is.finite(sm$RMSEA) && sm$RMSEA >= 0 && sm$RMSEA < 0.08)
+	} else {
+		expect_error(xmu_mxRefModels(mFix, run = TRUE), "install\\.OpenMx\\(\"GenomicMx\"\\)")
+		expect_error(umxFitIndices(mFix), "install\\.OpenMx\\(\"GenomicMx\"\\)")
+	}
 })

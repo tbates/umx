@@ -238,14 +238,19 @@ test_that("two-sided umxCP_DE and umxIP_DE support fixed and free thresholds and
 	expect_equal(attr(mCP, "umxDE")$fixedCuts[["y1_cens"]], c(lower = cutL, upper = cutU))
 	expect_error(umxSummary(mCP), NA)
 
-	# Unit-space multigroup mxRefModels: 2 groups x 4 twin-trait units
-	# satPar = 2 * (4*5/2 + 4) = 28, indPar = 2 * (2*4) = 16
-	refsCP = mxRefModels(mCP, run = TRUE)
-	smCP = summary(mCP, refModels = refsCP)
-	# CP has 1 nonlinear equality constraint (Var(CP) = 1), so effective EP = estimatedParameters - 1
-	expect_equal(length(omxGetParameters(refsCP$Saturated)), 28L)
-	expect_equal(length(omxGetParameters(refsCP$Independence)), 16L)
-	expect_equal(as.integer(smCP$ChiDoF), 28L - (as.integer(smCP$estimatedParameters) - 1L))
+	# Unit-space multigroup mxRefModels (requires OpenMx with unit-space multigroup ref models)
+	# 2 groups x 4 twin-trait units: satPar = 2 * (4*5/2 + 4) = 28, indPar = 2 * (2*4) = 16
+	if (exists("generateMultigroupUnitReferenceModels", envir = asNamespace("OpenMx"), inherits = FALSE)) {
+		refsCP = mxRefModels(mCP, run = TRUE)
+		smCP = summary(mCP, refModels = refsCP)
+		# CP has 1 nonlinear equality constraint (Var(CP) = 1), so effective EP = estimatedParameters - 1
+		expect_equal(length(omxGetParameters(refsCP$Saturated)), 28L)
+		expect_equal(length(omxGetParameters(refsCP$Independence)), 16L)
+		expect_equal(as.integer(smCP$ChiDoF), 28L - (as.integer(smCP$estimatedParameters) - 1L))
+	} else {
+		expect_error(xmu_mxRefModels(mCP, run = TRUE), "install\\.OpenMx\\(\"GenomicMx\"\\)")
+		expect_error(umxFitIndices(mCP), "install\\.OpenMx\\(\"GenomicMx\"\\)")
+	}
 
 	mIP = umxIP_DE(
 		selDVs = c("y1_cont", "y1_cens", "y2"), sep = "",
