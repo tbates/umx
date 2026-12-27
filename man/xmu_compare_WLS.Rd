@@ -37,6 +37,7 @@ and handles comparison statistics using modern robust fit indices.
 }
 
 Other Model Summary and Comparison:
+\code{\link[=c.umxSLODR]{c.umxSLODR()}},
 \code{\link{umx}},
 \code{\link[=umxCompare]{umxCompare()}},
 \code{\link[=umxEquate]{umxEquate()}},
@@ -44,6 +45,7 @@ Other Model Summary and Comparison:
 \code{\link[=umxReduce]{umxReduce()}},
 \code{\link[=umxSetParameters]{umxSetParameters()}},
 \code{\link[=umxSummary]{umxSummary()}},
+\code{\link[=umxSummary.umxSLODR]{umxSummary.umxSLODR()}},
 \code{\link[=xmu_robust_WLS_fit]{xmu_robust_WLS_fit()}}
 }
 \concept{Model Summary and Comparison}

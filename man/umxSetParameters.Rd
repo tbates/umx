@@ -100,12 +100,14 @@ parameters(m2)
 }
 
 Other Model Summary and Comparison:
+\code{\link[=c.umxSLODR]{c.umxSLODR()}},
 \code{\link{umx}},
 \code{\link[=umxCompare]{umxCompare()}},
 \code{\link[=umxEquate]{umxEquate()}},
 \code{\link[=umxMI]{umxMI()}},
 \code{\link[=umxReduce]{umxReduce()}},
 \code{\link[=umxSummary]{umxSummary()}},
+\code{\link[=umxSummary.umxSLODR]{umxSummary.umxSLODR()}},
 \code{\link[=xmu_compare_WLS]{xmu_compare_WLS()}},
 \code{\link[=xmu_robust_WLS_fit]{xmu_robust_WLS_fit()}}
 }

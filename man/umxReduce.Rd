@@ -58,12 +58,14 @@ Wagenmakers, E.J., & Farrell, S. (2004). AIC model selection using Akaike weight
 \code{\link[=umxReduceGxE]{umxReduceGxE()}}, \code{\link[=umxReduceACE]{umxReduceACE()}}
 
 Other Model Summary and Comparison:
+\code{\link[=c.umxSLODR]{c.umxSLODR()}},
 \code{\link{umx}},
 \code{\link[=umxCompare]{umxCompare()}},
 \code{\link[=umxEquate]{umxEquate()}},
 \code{\link[=umxMI]{umxMI()}},
 \code{\link[=umxSetParameters]{umxSetParameters()}},
 \code{\link[=umxSummary]{umxSummary()}},
+\code{\link[=umxSummary.umxSLODR]{umxSummary.umxSLODR()}},
 \code{\link[=xmu_compare_WLS]{xmu_compare_WLS()}},
 \code{\link[=xmu_robust_WLS_fit]{xmu_robust_WLS_fit()}}
 

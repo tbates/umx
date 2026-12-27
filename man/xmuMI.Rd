@@ -116,6 +116,7 @@ Other xmu internal not for end user:
 \code{\link[=xmu_set_sep_from_suffix]{xmu_set_sep_from_suffix()}},
 \code{\link[=xmu_show_fit_or_comparison]{xmu_show_fit_or_comparison()}},
 \code{\link[=xmu_simplex_corner]{xmu_simplex_corner()}},
+\code{\link[=xmu_slodr_summary_row]{xmu_slodr_summary_row()}},
 \code{\link[=xmu_standardize_ACE]{xmu_standardize_ACE()}},
 \code{\link[=xmu_standardize_ACEcov]{xmu_standardize_ACEcov()}},
 \code{\link[=xmu_standardize_ACEv]{xmu_standardize_ACEv()}},

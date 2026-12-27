@@ -63,7 +63,7 @@ umxSLODR(
 \item{verbose}{Logical; print model-building messages (default \code{FALSE}).}
 }
 \value{
-An S3 list of class \code{"umxSLODR"} with elements \code{models} (the 4 fitted \code{MxModelNLCFA} objects), \code{comparison} (fit and summary table), \code{tests} (the 3 decisive LRT rows), and \code{diagnostics} (observed skew/kurtosis/ceiling table).
+An S3 list of class \code{"umxSLODR"} with elements \code{name} (model label prefix), \code{models} (the 4 fitted \code{MxModelNLCFA} objects), \code{comparison} (fit and summary table), \code{tests} (the 3 decisive LRT rows), \code{diagnostics} (observed skew/kurtosis/ceiling table), and \code{digits} (default display precision).
 }
 \description{
 \code{umxSLODR} runs the four strictly nested subject-level differentiation models

@@ -160,6 +160,7 @@ structure analysis. \emph{Structural Equation Modeling}, \strong{6}, 1--55.
 \code{\link[=xmu_savalei_polycor_blocks]{xmu_savalei_polycor_blocks()}}
 
 Other Model Summary and Comparison:
+\code{\link[=c.umxSLODR]{c.umxSLODR()}},
 \code{\link{umx}},
 \code{\link[=umxCompare]{umxCompare()}},
 \code{\link[=umxEquate]{umxEquate()}},
@@ -167,6 +168,7 @@ Other Model Summary and Comparison:
 \code{\link[=umxReduce]{umxReduce()}},
 \code{\link[=umxSetParameters]{umxSetParameters()}},
 \code{\link[=umxSummary]{umxSummary()}},
+\code{\link[=umxSummary.umxSLODR]{umxSummary.umxSLODR()}},
 \code{\link[=xmu_compare_WLS]{xmu_compare_WLS()}}
 }
 \concept{Model Summary and Comparison}

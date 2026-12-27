@@ -18,7 +18,7 @@ xmu_collate_tables(
 
 \item{table}{A \code{data.frame} to append. Required when \code{action = "add"}. \code{\link[=umxCompare]{umxCompare()}} passes the table it returns.}
 
-\item{engine}{Fit engine of \code{table}: \code{"ML"}, \code{"MLR"}, or \code{"WLS"}. Required for a check against the stored engine. \code{NULL} checks columns only. \code{\link[=umxCompare]{umxCompare()}} sets this.}
+\item{engine}{Fit engine of \code{table}: \code{"ML"}, \code{"MLR"}, \code{"WLS"}, or \code{"SLODR"}. Required for a check against the stored engine. \code{NULL} checks columns only. \code{\link[=umxCompare]{umxCompare()}} sets this.}
 
 \item{report}{Format for \code{"show"}: \code{"markdown"} or \code{"html"}.}
 
@@ -36,7 +36,7 @@ Internal backing store for \code{umxCompare(..., collate = ...)}.
 \details{
 Start a store with \code{umxCompare(..., collate = "init")}, run comparisons, then show the stacked table with \code{umxCompare(collate = "show")}. While the store is active, each \code{\link[=umxCompare]{umxCompare()}} appends the table it already built, including a call with \code{silent = TRUE}.
 
-The first table fixes the column names and the engine (\code{"ML"}, \code{"MLR"}, or \code{"WLS"}). A later table with different columns, or a different engine, is not stored. \code{\link[=umxCompare]{umxCompare()}} stops on that call. \code{"init"} starts a new store.
+The first table fixes the column names and the engine (\code{"ML"}, \code{"MLR"}, \code{"WLS"}, or \code{"SLODR"}). A later table with different columns, or a different engine, is not stored. \code{\link[=umxCompare]{umxCompare()}} stops on that call. \code{"init"} starts a new store.
 
 Every data row is kept. A chained pair of calls, \code{umxCompare(m1, m2)} then \code{umxCompare(m2, m3)}, has four rows: \code{m1}, \code{m2} against \code{m1}, \code{m2} again as the next baseline, and \code{m3} against \code{m2}. The second \code{m2} row is the baseline for the second call.
 
@@ -151,6 +151,7 @@ Other xmu internal not for end user:
 \code{\link[=xmu_set_sep_from_suffix]{xmu_set_sep_from_suffix()}},
 \code{\link[=xmu_show_fit_or_comparison]{xmu_show_fit_or_comparison()}},
 \code{\link[=xmu_simplex_corner]{xmu_simplex_corner()}},
+\code{\link[=xmu_slodr_summary_row]{xmu_slodr_summary_row()}},
 \code{\link[=xmu_standardize_ACE]{xmu_standardize_ACE()}},
 \code{\link[=xmu_standardize_ACEcov]{xmu_standardize_ACEcov()}},
 \code{\link[=xmu_standardize_ACEv]{xmu_standardize_ACEv()}},

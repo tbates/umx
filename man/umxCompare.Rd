@@ -18,9 +18,9 @@ umxCompare(
 )
 }
 \arguments{
-\item{base}{The base \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}} for comparison}
+\item{base}{The base \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}} (or \code{"umxSLODR"} object, or list of such objects) for comparison}
 
-\item{comparison}{The model (or list of models) which will be compared for fit with the base model (can be empty)}
+\item{comparison}{The model (or list of models, or \code{"umxSLODR"} object(s)) which will be compared for fit with the base model (can be empty)}
 
 \item{all}{Whether to make all possible comparisons if there is more than one base model (defaults to T)}
 
@@ -117,7 +117,11 @@ set that attribute. Inequality constraints contribute 0 and do not produce a lin
 
 \strong{Collating several calls}
 
-Pass \code{collate = "init"} on your first \code{umxCompare()} call (or call bare \code{umxCompare(collate = "init")}) to start a store. Each subsequent \code{umxCompare()} call (default \code{collate = "auto"}) appends its table, including calls with \code{silent = TRUE}. Call \code{umxCompare(collate = "show")} (or \code{umxCompare(m2, m3, collate = "show")}) to print the stacked table without clearing the store, and \code{umxCompare(collate = "off")} to stop collating. The first table fixes the column names and the engine (ML, MLR, or WLS); a later table that does not match is refused. \eqn{\Delta} AIC stays the value from the call that made the row.
+Pass \code{collate = "init"} on your first \code{umxCompare()} call (or call bare \code{umxCompare(collate = "init")}) to start a store. Each subsequent \code{umxCompare()} call (default \code{collate = "auto"}) appends its table, including calls with \code{silent = TRUE}. Call \code{umxCompare(collate = "show")} (or \code{umxCompare(m2, m3, collate = "show")}) to print the stacked table without clearing the store, and \code{umxCompare(collate = "off")} to stop collating. The first table fixes the column names and the engine (ML, MLR, WLS, or SLODR); a later table that does not match is refused. \eqn{\Delta} AIC stays the value from the call that made the row.
+
+\strong{Comparing \code{umxSLODR} objects}
+
+When passed one or more \code{"umxSLODR"} objects returned by \code{\link[=umxSLODR]{umxSLODR()}} (directly or via \code{c()}), \code{umxCompare()} builds a canonical one-row-per-model summary table containing \code{Model}, \code{N}, \code{Gauss_L2}, \code{SHASH_L2}, \code{R2_gM2}, \code{R2_gP2}, \code{g_Skew}, \code{d2LL_SLODR}, APA-formatted \code{p_SLODR} and \code{p_Skew}, and maximum optimizer \code{Status}, and supports the same \code{collate = "init" | "auto" | "show" | "off"} workflow. Mixing \code{"umxSLODR"} objects with \code{MxModel} objects in one call or collation store is refused.
 }
 \examples{
 \dontrun{
@@ -171,12 +175,14 @@ umxCompare(m1, m2, report = "html") # Open table in browser
 }
 
 Other Model Summary and Comparison:
+\code{\link[=c.umxSLODR]{c.umxSLODR()}},
 \code{\link{umx}},
 \code{\link[=umxEquate]{umxEquate()}},
 \code{\link[=umxMI]{umxMI()}},
 \code{\link[=umxReduce]{umxReduce()}},
 \code{\link[=umxSetParameters]{umxSetParameters()}},
 \code{\link[=umxSummary]{umxSummary()}},
+\code{\link[=umxSummary.umxSLODR]{umxSummary.umxSLODR()}},
 \code{\link[=xmu_compare_WLS]{xmu_compare_WLS()}},
 \code{\link[=xmu_robust_WLS_fit]{xmu_robust_WLS_fit()}}
 }
