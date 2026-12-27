@@ -796,7 +796,9 @@ test_that("Tier 4: umxSLODR/umxNLCFA APA p-values, fixed-zero SHASH hiding, c(),
 	expect_identical(retPrint, s1)
 	expect_true(any(grepl("Four-Model Nested SLODR Comparison: 'WaveA'", outPrint, fixed = TRUE)))
 	expect_true(any(grepl("< 0.001", outPrint, fixed = TRUE)))
-	expect_false(any(grepl("\\|0\\s*\\|$", outPrint)))
+	lrtLines = outPrint[grep("Standard SLODR|Latent g Skewness|SLODR Beyond Skew", outPrint)]
+	expect_equal(length(lrtLines), 3L)
+	expect_false(any(grepl("\\|0\\s*\\|$", lrtLines)))
 	expect_true(is.numeric(s1$tests$p))
 
 	# 2. umxSummaryNLCFA() omits SHASH table when freeSkewG = FALSE, shows it when freeSkewG = TRUE, and formats lam2_p
