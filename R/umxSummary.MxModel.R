@@ -192,12 +192,21 @@ umxSummary.MxModel <- function(model, refModels = NULL, std = FALSE, digits = 2,
 		modelSummary = summary(model)
 		if(is.na(modelSummary$SaturatedLikelihood)){
 			# no SaturatedLikelihood, compute refModels
-			refModels = tryCatch({
-				xmu_mxRefModels(model, run = TRUE, beginMessage = FALSE)
-			}, error = function(x) {
-			    print("Error calling mxRefModels: mxRefModels can't handle all designs https://github.com/OpenMx/OpenMx/issues/184")
-			    NULL
-			})
+			isMultiDE = inherits(model$fitfunction, "MxFitFunctionMultigroup")
+			if (xmu_is_double_entry_model(model) && !xmu_has_unit_refmodels(multigroup = isMultiDE)) {
+				message(
+					"Polite note: Unit-space reference models and comparative fit indices (CFI/TLI/RMSEA) for double-entry models ",
+					"require the GenomicMx OpenMx build. Update OpenMx with: install.OpenMx(\"GenomicMx\")"
+				)
+				refModels = NULL
+			} else {
+				refModels = tryCatch({
+					xmu_mxRefModels(model, run = TRUE, beginMessage = FALSE)
+				}, error = function(x) {
+				    print("Error calling mxRefModels: mxRefModels can't handle all designs https://github.com/OpenMx/OpenMx/issues/184")
+				    NULL
+				})
+			}
 
 			if(!inherits(refModels, "list")){
 				modelSummary = summary(model)

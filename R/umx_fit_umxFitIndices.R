@@ -115,10 +115,13 @@ umxFitIndices = function(fits, set = c("core", "all"), ...) {
   summDots$refModels = NULL
 
   oneModel = function(model, needMats) {
+    isMulti = inherits(model$fitfunction, "MxFitFunctionMultigroup")
+    if (xmu_is_double_entry_model(model)) {
+      xmu_require_unit_refmodels("umxFitIndices() for double-entry models", multigroup = isMulti)
+    }
     if (!umx_is_RAM(model)) {
       message("Not fully tested against non-RAM models...")
     }
-    isMulti = inherits(model$fitfunction, "MxFitFunctionMultigroup")
     if (!is.null(userRefs)) {
       refs = userRefs
     } else if (imxHasDefinitionVariable(model)) {

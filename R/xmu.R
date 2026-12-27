@@ -253,7 +253,60 @@ xmu_show_fit_or_comparison <- function(model, comparison = NULL, digits = 2) {
 #' @importFrom methods formalArgs
 #' @export
 #' @family xmu internal not for end user
+xmu_is_double_entry_model <- function(model) {
+	if (!inherits(model, "MxModel")) {
+		return(FALSE)
+	}
+	if (inherits(model, c("MxModelACE_DE", "MxModelCP_DE", "MxModelIP_DE"))) {
+		return(TRUE)
+	}
+	if (!is.null(attr(model, "umxDE"))) {
+		return(TRUE)
+	}
+	obs = tryCatch(model$data$observed, error = function(e) NULL)
+	if (!is.null(obs) && !is.null(attr(obs, "umxDoubleEntry"))) {
+		return(TRUE)
+	}
+	subs = tryCatch(model@submodels, error = function(e) NULL)
+	if (is.list(subs) && length(subs) > 0L) {
+		for (sm in subs) {
+			if (xmu_is_double_entry_model(sm)) {
+				return(TRUE)
+			}
+		}
+	}
+	FALSE
+}
+
+xmu_has_unit_refmodels <- function(multigroup = FALSE) {
+	ns = asNamespace("OpenMx")
+	hasUnit = exists("imxSummaryUnitRefCounts", envir = ns, inherits = FALSE)
+	if (isTRUE(multigroup)) {
+		hasUnit && exists("generateMultigroupUnitReferenceModels", envir = ns, inherits = FALSE)
+	} else {
+		hasUnit
+	}
+}
+
+xmu_require_unit_refmodels <- function(where = "This feature", multigroup = FALSE) {
+	if (!xmu_has_unit_refmodels(multigroup = multigroup)) {
+		stop(
+			"Polite note: ", where,
+			" requires the GenomicMx OpenMx build for unit-space reference models and degrees of freedom on double-entry models ",
+			"(stock CRAN OpenMx cannot compute accurate reference models or fit indices for double-entry censored data). ",
+			"Please update OpenMx by running:\n",
+			"  install.OpenMx(\"GenomicMx\")   # binaries from https://github.com/tbates/umx/releases",
+			call. = FALSE
+		)
+	}
+	invisible(TRUE)
+}
+
 xmu_mxRefModels <- function(x, run = FALSE, ..., beginMessage = FALSE, silent = FALSE, distribution = "default", equateThresholds = TRUE){
+	if (xmu_is_double_entry_model(x)) {
+		isMulti = inherits(x$fitfunction, "MxFitFunctionMultigroup")
+		xmu_require_unit_refmodels("Reference models for double-entry models", multigroup = isMulti)
+	}
 	if ("beginMessage" %in% methods::formalArgs(OpenMx::mxRefModels)) {
 		mxRefModels(x, run = run, beginMessage = beginMessage, silent = silent, distribution = distribution, equateThresholds = equateThresholds, ...)
 	} else {
