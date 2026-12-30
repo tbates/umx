@@ -2,7 +2,7 @@
 % Please edit documentation in R/umx_build_umxSimplex.R
 \name{umxSimplex}
 \alias{umxSimplex}
-\title{Build and run a simplex twin model (not ready for use!)}
+\title{Build and run a simplex twin model}
 \usage{
 umxSimplex(
   name = "simplex",
@@ -13,8 +13,7 @@ umxSimplex(
   equateMeans = TRUE,
   dzAr = 0.5,
   dzCr = 1,
-  addStd = TRUE,
-  addCI = TRUE,
+  addCI = FALSE,
   autoRun = getOption("umx_auto_run"),
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL
@@ -38,9 +37,7 @@ Combined with selDVs to form the full var names, i.e., just "dep" --> c("dep_T1"
 
 \item{dzCr}{The DZ "C" correlation (defaults = 1. To make an ADE model, set = .25).}
 
-\item{addStd}{Whether to add the algebras to compute a std model (default = TRUE).}
-
-\item{addCI}{Whether to add the interval requests for CIs (default = TRUE).}
+\item{addCI}{Whether to request profile-likelihood confidence intervals for the transmitted, innovation, and specific parameters (default = FALSE).}
 
 \item{autoRun}{Whether to run the model (default), or just to create it and return without running.}
 
@@ -56,8 +53,6 @@ Combined with selDVs to form the full var names, i.e., just "dep" --> c("dep_T1"
 \description{
 The simplex model provides a powerful tool for theory-based decomposition of genetic
 and environmental differences. \code{umxSimplex} makes a 2-group simplex twin model.
-
-\strong{This code is beta} quality: \strong{not} for publication use.
 }
 \details{
 The simplex model decomposes phenotypic variance
@@ -82,15 +77,19 @@ These combine to explain the causes of variance in the phenotype (see Figure).
 Currently \code{umxSimplex} accepts only raw data.
 
 \strong{Ordinal Data}
-The model transparently handles ordinal (binary or multi-level ordered factor data)
-inputs, and can handle mixtures of continuous, binary, and ordinal
-data in any combination.
+Not supported: indicators must be numeric. Factor or ordinal columns
+stop with an informative message.
 
 \strong{Additional features}
 \code{umxSimplex} supports varying the DZ genetic association (defaulting to .5)
 to allow exploring assortative mating effects, as well as varying the DZ \code{C} factor
 from 1 (the default for modeling family-level effects shared fully by twins in a pair),
 to .25 to model dominance effects.
+
+Variance components (\code{at}, \code{ct}, \code{as}, \code{cs}, \code{es} diagonals) are bounded
+below at 0 and innovation proportions (\code{ai}, \code{ci}) to \link{-1, 1}. Innovation
+starts are proportions (0.5); transmitted and specific starts come from
+\code{xmu_starts()} divided by 3.
 
 \strong{Matrices and Labels in the simplex model}
 A good way to see which matrices are used in \code{umxSummary} is to run an example model and plot it.
@@ -138,8 +137,8 @@ dzData = dzData, mzData = mzData, tryHard = "yes")
 \references{
 \itemize{
 \item Eaves, L. J., Long, J., & Heath, A. C. (1986). A theory of developmental change in
-quantitative phenotypes applied to cognitive development. \emph{Behavior Genetics}, \strong{16}, 143–162. \doi{10.1007/BF01065484}
-\item Boomsma, D. I., & Molenaar, P. C. M. (1987). The genetic analysis of repeated measures. I. Simplex models. \emph{Behavior Genetics}, \strong{17}, 111–123. \doi{10.1007/BF01065991}
+quantitative phenotypes applied to cognitive development. \emph{Behavior Genetics}, \strong{16}, 143-162. \doi{10.1007/BF01065484}
+\item Boomsma, D. I., & Molenaar, P. C. M. (1987). The genetic analysis of repeated measures. I. Simplex models. \emph{Behavior Genetics}, \strong{17}, 111-123. \doi{10.1007/BF01065991}
 }
 }
 \seealso{
@@ -185,6 +184,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
 \code{\link[=umxSummarySimplex]{umxSummarySimplex()}},
 \code{\link[=umxTwinMaker]{umxTwinMaker()}},
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}},
+\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}}
 }
 \concept{Twin Modeling Functions}

@@ -1,10 +1,9 @@
-#' Build and run a simplex twin model (not ready for use!)
+#' Build and run a simplex twin model
 #' 
 #' @description
 #' The simplex model provides a powerful tool for theory-based decomposition of genetic
 #' and environmental differences. `umxSimplex` makes a 2-group simplex twin model. 
 #' 
-#' **This code is beta** quality: **not** for publication use.
 #' 
 #' @details
 #' 
@@ -29,15 +28,19 @@
 #' Currently `umxSimplex` accepts only raw data.
 #' 
 #' **Ordinal Data**
-#' The model transparently handles ordinal (binary or multi-level ordered factor data)
-#' inputs, and can handle mixtures of continuous, binary, and ordinal
-#' data in any combination.
+#' Not supported: indicators must be numeric. Factor or ordinal columns
+#' stop with an informative message.
 #' 
 #' **Additional features**
 #' `umxSimplex` supports varying the DZ genetic association (defaulting to .5)
 #' to allow exploring assortative mating effects, as well as varying the DZ `C` factor
 #' from 1 (the default for modeling family-level effects shared fully by twins in a pair),
 #' to .25 to model dominance effects.
+#'
+#' Variance components (`at`, `ct`, `as`, `cs`, `es` diagonals) are bounded
+#' below at 0 and innovation proportions (`ai`, `ci`) to [-1, 1]. Innovation
+#' starts are proportions (0.5); transmitted and specific starts come from
+#' `xmu_starts()` divided by 3.
 #'
 #' **Matrices and Labels in the simplex model**
 #' A good way to see which matrices are used in `umxSummary` is to run an example model and plot it.
@@ -71,8 +74,7 @@
 #' @param equateMeans Whether to equate the means across twins (defaults to TRUE).
 #' @param dzAr The DZ genetic correlation (default = .5. Vary to examine assortative mating).
 #' @param dzCr The DZ "C" correlation (defaults = 1. To make an ADE model, set = .25).
-#' @param addStd Whether to add the algebras to compute a std model (default = TRUE).
-#' @param addCI Whether to add the interval requests for CIs (default = TRUE).
+#' @param addCI Whether to request profile-likelihood confidence intervals for the transmitted, innovation, and specific parameters (default = FALSE).
 #' @param autoRun Whether to run the model (default), or just to create it and return without running.
 #' @param tryHard Default ('no') uses normal mxRun. "yes" uses mxTryHard. Other options: "ordinal", "search", "auto" (picks to suit the model)
 #' @param optimizer Optionally set the optimizer (default NULL does nothing).
@@ -81,8 +83,8 @@
 #' @family Twin Modeling Functions
 #' @seealso - [umxACE()] for more examples of twin modeling, [plot()], [umxSummary()] work for IP, CP, GxE, SAT, and ACE models.
 #' @references * Eaves, L. J., Long, J., & Heath, A. C. (1986). A theory of developmental change in
-#' quantitative phenotypes applied to cognitive development. *Behavior Genetics*, **16**, 143–162. \doi{10.1007/BF01065484}
-#' * Boomsma, D. I., & Molenaar, P. C. M. (1987). The genetic analysis of repeated measures. I. Simplex models. *Behavior Genetics*, **17**, 111–123. \doi{10.1007/BF01065991}
+#' quantitative phenotypes applied to cognitive development. *Behavior Genetics*, **16**, 143-162. \doi{10.1007/BF01065484}
+#' * Boomsma, D. I., & Molenaar, P. C. M. (1987). The genetic analysis of repeated measures. I. Simplex models. *Behavior Genetics*, **17**, 111-123. \doi{10.1007/BF01065991}
 #' @examples
 #' \dontrun{
 #' data(iqdat)
@@ -103,9 +105,7 @@
 #'	dzData = dzData, mzData = mzData, tryHard = "yes")
 #' }
 
-umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equateMeans = TRUE, dzAr = .5, dzCr = 1, addStd = TRUE, addCI = TRUE, autoRun = getOption("umx_auto_run"), tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
-	message("Polite note: umxSimplex is in beta. Suggestions  always welcome")
-	# TODO: modernize
+umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equateMeans = TRUE, dzAr = .5, dzCr = 1, addCI = FALSE, autoRun = getOption("umx_auto_run"), tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
 	tryHard = match.arg(tryHard)
 	nSib = 2
 	oldOptimizer = NULL
@@ -125,6 +125,10 @@ umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equ
 		umx_check_names(selVars, dzData)
 		mzData = mzData[, selVars]
 		dzData = dzData[, selVars]
+		for (vName in selVars) {
+			if (!is.numeric(mzData[[vName]])) stop("umxSimplex: column '", vName, "' in mzData must be numeric (ordinal data are not supported).")
+			if (!is.numeric(dzData[[vName]])) stop("umxSimplex: column '", vName, "' in dzData must be numeric (ordinal data are not supported).")
+		}
 	}
 
 	# ==================================
@@ -145,20 +149,19 @@ umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equ
 		#   i -> 0 var*1/3 in each of A,C. ei@0
 		mxModel("top",
 			# Start transmitted components at zero (except first 1)(strong positive definite solution @mikeneale)
-			umxMatrix('at', 'Diag', nrow = nVar, ncol = nVar, free = TRUE , values = c(varStarts[1], rep(0, nVar-1))),
-			umxMatrix('ct', 'Diag', nrow = nVar, ncol = nVar, free = TRUE , values = c(varStarts[1], rep(0, nVar-1))),
+			umxMatrix('at', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, values = varStarts, lbound = 0),
+			umxMatrix('ct', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, values = varStarts, lbound = 0),
 			umxMatrix('et', 'Diag', nrow = nVar, ncol = nVar, free = FALSE, values = 0.0),
 
-			# Innovations (diag, but start 1-row down)
-			xmu_simplex_corner(umxMatrix('ai', 'Full', nrow = nVar, ncol = nVar), start = varStarts[-1]),
-			xmu_simplex_corner(umxMatrix('ci', 'Full', nrow = nVar, ncol = nVar), start = varStarts[-1]),
+			# Innovations: proportions on the subdiagonal (bounded to [-1, 1])
+			xmu_simplex_corner(umxMatrix('ai', 'Full', nrow = nVar, ncol = nVar, lbound = -1, ubound = 1), start = 0.5),
+			xmu_simplex_corner(umxMatrix('ci', 'Full', nrow = nVar, ncol = nVar, lbound = -1, ubound = 1), start = 0.5),
 			umxMatrix('ei', 'Full', nrow = nVar, ncol = nVar, free = FALSE, values = 0.0),
-			# TODO check ei fixed@zero?
 
 			# Residuals: all values equated by label, except E
-			umxMatrix('as', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, labels = "as_r1c1", values = 0),
-			umxMatrix('cs', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, labels = "cs_r1c1", values = 0),
-			umxMatrix('es', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, values = varStarts),
+			umxMatrix('as', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, labels = "as_r1c1", values = mean(varStarts), lbound = 0),
+			umxMatrix('cs', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, labels = "cs_r1c1", values = mean(varStarts), lbound = 0),
+			umxMatrix('es', 'Diag', nrow = nVar, ncol = nVar, free = TRUE, values = varStarts, lbound = 0),
 
 			umxMatrix('I', 'Iden', nrow = nVar, ncol = nVar),
 			mxAlgebra(name= 'Iai', solve(I - ai)),
@@ -170,9 +173,11 @@ umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equ
 			# MZ covariance matrix and mean matrix
 			mxAlgebra(name = 'ACE', A + C + E),
 			mxAlgebra(name = 'AC' , A + C),
-			mxAlgebra(name = 'hAC', .5 %x% A + C),
+			mxAlgebra(name = 'hAC', dzAr %x% A + dzCr %x% C),
 			mxAlgebra(name = 'expCovMZ', cbind(rbind(ACE,  AC), rbind( AC, ACE))),
 			mxAlgebra(name = 'expCovDZ', cbind(rbind(ACE, hAC), rbind(hAC, ACE))),
+			umxMatrix('dzAr', 'Full', nrow = 1, ncol = 1, free = FALSE, values = dzAr),
+			umxMatrix('dzCr', 'Full', nrow = 1, ncol = 1, free = FALSE, values = dzCr),
 			umxMatrix('means', 'Full', nrow = 1, ncol = (nVar*2), free = TRUE, labels = meanLabels, values = meanStarts)
 		),
 		mxModel("MZ",
@@ -189,262 +194,179 @@ umxSimplex <- function(name = "simplex", selDVs, dzData, mzData, sep = "_T", equ
 	)
 	# Run the model
 	# Just trundle through and make sure values with the same label have the same start value... means for instance.
+	if (addCI) {
+		ciLabels = c(paste0("at_r", 1:nVar, "c", 1:nVar), paste0("ct_r", 1:nVar, "c", 1:nVar),
+			"as_r1c1", "cs_r1c1", paste0("es_r", 1:nVar, "c", 1:nVar),
+			paste0("ai_r", 2:nVar, "c", 1:(nVar - 1)), paste0("ci_r", 2:nVar, "c", 1:(nVar - 1)))
+		model = mxModel(model, OpenMx::mxCI(ciLabels))
+	}
 	model = omxAssignFirstParameters(model) 
 	model = as(model, "MxModelSimplex")
 	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard)
 	return(model)
 } # end umxSimplex
 
-#' Shows a compact, publication-style, summary of a Simplex model.
+#' Shows a compact, publication-style summary of a Simplex twin model
 #'
-#' Summarize a fitted Simplex model returned by [umxSimplex()]. Can control digits, report comparison model fits,
-#' optionally show the Rg (genetic and environmental correlations), and show confidence intervals. the report parameter allows
-#' drawing the tables to a web browser where they may readily be copied into non-markdown programs like Word.
+#' Summarize a fitted Simplex model returned by [umxSimplex()]. Can control
+#' digits, report comparison model fits, show the genetic/environmental
+#' correlations, CIs (when stored in the model), or return the standardized
+#' model.
 #'
-#' See documentation for other umx models here: [umxSummary()].
-#' 
-#' @aliases umxSummary.MxModelSimplex
-#' @param model an [OpenMx::mxModel()] to summarize
-#' @param digits round to how many digits (default = 2)
-#' @param file The name of the dot file to write: "name" = use the name of the model.
-#' Defaults to NA = no plot.
-#' @param comparison you can run mxCompare on a comparison model (default = NULL)
-#' @param std Whether to standardize the output (default = TRUE)
-#' @param showRg (T/F) Whether to show the genetic correlations (default = FALSE)
-#' @param CIs Whether to show Confidence intervals if they exist (default = TRUE)
-#' @param returnStd Whether to return the standardized form of the model (default = FALSE)
-#' @param report If "html", then open an html table of the results (default = 'markdown')
-#' @param extended how much to report (default = FALSE)
-#' @param zero.print How to show zeros (default = ".")
-#' @param show Here to support being called from generic xmu_safe_run_summary. User should ignore: can be c("std", "raw")
-#' @param ... Other parameters to control model summary
-#' @return - optional [OpenMx::mxModel()]
+#' @param model - The [umxSimplex()] model to summarize.
+#' @param digits - number of decimals to print (defaults to 2)
+#' @param file - if not `NA`, name of the plot file to write
+#'   (via [umxPlotSimplex()])
+#' @param comparison - Optionally, a model to compare.
+#' @param std - Whether to show the standardized solution (defaults to TRUE)
+#' @param showRg - Whether to show A/C/E correlations (defaults to FALSE)
+#' @param CIs - Whether to show confidence intervals if stored in the model
+#'   (defaults to TRUE; fit with `addCI = TRUE` in [umxSimplex()] to store them)
+#' @param report - Not currently used beyond markdown tables
+#' (html writes trans/innov/spec tables to .html files)
+#' @param returnStd - Whether to return the standardized model (defaults to FALSE)
+#' @param extended - Whether to show the full unstandardized A/C/E component matrices (defaults to FALSE)
+#' @param zero.print - how to print zeros (defaults to ".")
+#' @param show - Deprecated compatibility switch: "std" (default) shows the
+#'   standardized solution when `std = TRUE`; "raw" forces `std = FALSE`.
+#' @param ... Additional parameters (unused)
+#' @return - Invisibly returns the model (or the standardized model when
+#'   `returnStd = TRUE`).
 #' @export
-#' @family Twin Modeling Functions
 #' @seealso - [umxSimplex()]
-#' @references <https://tbates.github.io>,  <https://github.com/tbates/umx>
+#' @family Twin Modeling Functions
 #' @examples
 #' \dontrun{
-#' # 4 time model
-#' # Select Data
 #' data(iqdat)
-#' mzData <- subset(iqdat, zygosity == "MZ")
-#' dzData <- subset(iqdat, zygosity == "DZ")
-#' vars = c("IQ_age1", "IQ_age2", "IQ_age3", "IQ_age4")
-#' m1= umxSimplex(selDVs= vars, sep= "_T", dzData= dzData, mzData= mzData, tryHard= "yes")
-#' umxSummary(m1, file = NA);
+#' mzData = subset(iqdat, zygosity == "MZ")
+#' dzData = subset(iqdat, zygosity == "DZ")
+#' vars = paste0("IQ_age", 1:3)
+#' m1 = umxSimplex(selDVs = vars, sep = "_T", dzData = dzData, mzData = mzData, tryHard = "yes")
+#' umxSummary(m1)
 #' }
 umxSummarySimplex <- function(model, digits = 2, file = NA, comparison = NULL, std = TRUE, showRg = FALSE, CIs = TRUE, report = c("markdown", "html"), returnStd = FALSE, extended = FALSE, zero.print = ".", show = c("std", "raw"), ...) {
-	# Depends on R2HTML::HTML
 	show = match.arg(show)
-	if(show != "std"){
+	if (show != "std") {
 		std = FALSE
-		# message("Polite message: in next version, show= will be replaced with std=TRUE/FALSE/NULL  or vice versa...")
 	}
-	
 	report = match.arg(report)
-	if(typeof(model) == "list"){ # call self recursively
-		for(thisFit in model) {
+	if (typeof(model) == "list") {
+		for (thisFit in model) {
 			message("Output for Model: ", thisFit$name)
 			umxSummarySimplex(thisFit, digits = digits, file = file, showRg = showRg, std = std, comparison = comparison, CIs = CIs, returnStd = returnStd, extended = extended, zero.print = zero.print, report = report)
 		}
-	} else {
+		return(invisible(model))
+	}
 	umx_has_been_run(model, stop = TRUE)
 	xmu_show_fit_or_comparison(model, comparison = comparison, digits = digits)
-	# Starting Values
 	selDVs = model$MZ$expectation$dims
-	nVar   = length(selDVs)/2;
-
-	if(std){
-		# Calculate standardized variance components
-		message("Standardized solution (note: std is alpha quality)")
-		model = xmu_standardize_Simplex(model)
+	nVar = length(selDVs) / 2
+	showModel = model
+	if (std) {
+		message("Standardized solution")
+		showModel = xmu_standardize_Simplex(model)
 	} else {
 		message("Raw solution")
 	}
-	# shit-sticks (tm)
-	at = diag(model$top$at$values)
-	ct = diag(model$top$ct$values)
-	et = diag(model$top$et$values)
-	as = diag(model$top$as$values) # Do these ever not all equal each other?
-	cs = diag(model$top$cs$values)
-	es = diag(model$top$es$values)
-	ai = diag(model$top$ai$values[-1, ])
-	ci = diag(model$top$ci$values[-1, ])
-	ei = diag(model$top$ei$values[-1, ])
-
-	All_t = data.frame(rbind(at, ct, et), row.names = c("at", "ct", "et")); names(All_t) <- selDVs[1:nVar]
-	All_s = data.frame(rbind(as, cs, es), row.names = c("as", "cs", "es")); names(All_s) <- selDVs[1:nVar]
-	All_i = data.frame(rbind(ai, ci, ei), row.names = c("ai", "ci", "ei")); names(All_i) <- selDVs[2:nVar]
-	if(report == "html"){
-		umx_print(All_t, digits = digits, zero.print = ".", file = "trans.html")
+	at = diag(showModel$top$at$values)
+	ct = diag(showModel$top$ct$values)
+	et = diag(showModel$top$et$values)
+	as = diag(showModel$top$as$values)
+	cs = diag(showModel$top$cs$values)
+	es = diag(showModel$top$es$values)
+	ai = diag(showModel$top$ai$values[-1, ])
+	ci = diag(showModel$top$ci$values[-1, ])
+	ei = diag(showModel$top$ei$values[-1, ])
+	All_t = data.frame(rbind(at, ct, et), row.names = c("at", "ct", "et")); names(All_t) = selDVs[1:nVar]
+	All_s = data.frame(rbind(as, cs, es), row.names = c("as", "cs", "es")); names(All_s) = selDVs[1:nVar]
+	All_i = data.frame(rbind(ai, ci, ei), row.names = c("ai", "ci", "ei")); names(All_i) = selDVs[2:nVar]
+	if (report == "html") {
+		umx_print(All_t, digits = digits, zero.print = zero.print, file = "trans.html")
 		message("Table: Transmitted Influences")
-		umx_print(All_i, digits = digits, zero.print = ".", file = "innov.html")
+		umx_print(All_i, digits = digits, zero.print = zero.print, file = "innov.html")
 		message("Table: Innovations")
-		umx_print(All_s, digits = digits, zero.print = ".", file = "spec.html")
+		umx_print(All_s, digits = digits, zero.print = zero.print, file = "spec.html")
 		message("Table: Specific Effects")
 	} else {
-		umx_print(All_t, digits = digits, zero.print = ".")
+		umx_print(All_t, digits = digits, zero.print = zero.print)
 		message("Table: Transmitted Influences")
-		umx_print(All_i, digits = digits, zero.print = ".")
+		umx_print(All_i, digits = digits, zero.print = zero.print)
 		message("Table: Innovations")
-		umx_print(All_s, digits = digits, zero.print = ".")
+		umx_print(All_s, digits = digits, zero.print = zero.print)
 		message("Table: Specific Effects")
 	}
-	return()
-
-	# ============================
-	# = Just Junk down here now? =
-	# ============================
-
-	AClean[upper.tri(AClean)] = NA
-	CClean[upper.tri(CClean)] = NA
-	EClean[upper.tri(EClean)] = NA
-	rowNames  = sub("(_T)?1$", "", selDVs[1:nVar])
-	Estimates = data.frame(cbind(AClean, CClean, EClean), row.names = rowNames, stringsAsFactors = FALSE);
-
-	colNames = c("A", "C", "E")
-	if(model$top$dzCr$values == .25){
-		colNames = c("A", "D", "E")
+	if (extended) {
+		for (compName in c("A", "C", "E")) {
+			compMat = model$top[[compName]]$result
+			compTab = as.data.frame(compMat)
+			names(compTab) = selDVs[1:nVar]
+			rownames(compTab) = selDVs[1:nVar]
+			umx_print(compTab, digits = digits, zero.print = zero.print)
+			message("Table: ", compName, " component (unstandardized)")
+		}
 	}
-	names(Estimates) = paste0(rep(colNames, each = nVar), rep(1:nVar));
-	Estimates = umx_print(Estimates, digits = digits, zero.print = zero.print)
-	if(report == "html"){
-		# depends on R2HTML::HTML
-		R2HTML::HTML(Estimates, file = "tmp.html", Border = 0, append = F, sortableDF = T); 
-		umx_open("tmp.html")
+	if (showRg) {
+		toCor = function(compMat) {
+			d = diag(compMat)
+			if (any(!is.finite(d)) || any(d <= 0)) return(matrix(NA_real_, nrow = length(d), ncol = length(d)))
+			Dinv = diag(1 / sqrt(d))
+			Dinv %*% compMat %*% Dinv
+		}
+		for (compName in c("A", "C", "E")) {
+			corTab = as.data.frame(toCor(model$top[[compName]]$result))
+			names(corTab) = selDVs[1:nVar]
+			rownames(corTab) = selDVs[1:nVar]
+			umx_print(corTab, digits = digits, zero.print = zero.print)
+			message("Table: R for ", compName, " component")
+		}
 	}
-	
-	if(extended == TRUE) {
-		AClean = A
-		CClean = C
-		EClean = E
-		AClean[upper.tri(AClean)] = NA
-		CClean[upper.tri(CClean)] = NA
-		EClean[upper.tri(EClean)] = NA
-		unStandardizedEstimates = data.frame(cbind(AClean, CClean, EClean), row.names = rowNames);
-		names(unStandardizedEstimates) = paste0(rep(colNames, each = nVar), rep(1:nVar));
-		umx_print(unStandardizedEstimates, digits = digits, zero.print = zero.print)
-		message("Table: Unstandardized path coefficients")
-	}
-
-	# Pre & post multiply covariance matrix by inverse of standard deviations
-	if(showRg) {
-		NAmatrix <- matrix(NA, nVar, nVar);
-		# genetic correlations, C and E correlations
-		rA = tryCatch(solve(sqrt(I*A)) %*% A %*% solve(sqrt(I*A)), error = function(err) return(NAmatrix)); 
-		rC = tryCatch(solve(sqrt(I*C)) %*% C %*% solve(sqrt(I*C)), error = function(err) return(NAmatrix)); 
-		rE = tryCatch(solve(sqrt(I*E)) %*% E %*% solve(sqrt(I*E)), error = function(err) return(NAmatrix)); 
-		rAClean = rA
-		rCClean = rC
-		rEClean = rE
-		rAClean[upper.tri(rAClean)] = NA
-		rCClean[upper.tri(rCClean)] = NA
-		rEClean[upper.tri(rEClean)] = NA
-		genetic_correlations = data.frame(cbind(rAClean, rCClean, rEClean), row.names = rowNames);
-		names(genetic_correlations) <- rowNames
-	 	# Make a nice table.
-		names(genetic_correlations) = paste0(rep(c("rA", "rC", "rE"), each = nVar), rep(1:nVar));
-		umx_print(genetic_correlations, digits = digits, zero.print = zero.print)
-		message("Table: Genetic correlations")
-	}
-	hasCIs = umx_has_CIs(model)
-		if(hasCIs & CIs) {
-			# TODO umxACE CI code: Need to refactor into some function calls...
-			# TODO and then add to umxSummaryIP and CP
-			message("Creating CI-based report!")
-			# CIs exist, get lower and upper CIs as a dataframe
-			CIlist = data.frame(model$output$confidenceIntervals)
-			# Drop rows fixed to zero
-			CIlist = CIlist[(CIlist$lbound != 0 & CIlist$ubound != 0), ]
-			# Discard rows named NA
-			CIlist = CIlist[!grepl("^NA", row.names(CIlist)), ]
-			# TODO fix for singleton CIs
-			CIlist <- CIlist[, c("lbound", "estimate", "ubound")] 
-			CIlist$fullName = row.names(CIlist)
-			# Initialise empty matrices for the CI results
-			rows = dim(model$top$matrices$a$labels)[1]
-			cols = dim(model$top$matrices$a$labels)[2]
-			A_CI = C_CI = E_CI = matrix(NA, rows, cols)
-
-			# iterate over each CI
-			labelList = imxGenerateLabels(model)			
-			rowCount = dim(CIlist)[1]
-			# return(CIlist)
-			for(n in 1:rowCount) { # n = 1
-				thisName = row.names(CIlist)[n] # thisName = "a11"
-					# convert labels to [bracket] style
-					if(!umx_has_square_brackets(thisName)) {
-					nameParts = labelList[which(row.names(labelList) == thisName),]
-					CIlist$fullName[n] = paste(nameParts$model, ".", nameParts$matrix, "[", nameParts$row, ",", nameParts$col, "]", sep = "")
-				}
-				fullName = CIlist$fullName[n]
-
-				thisMatrixName = sub(".*\\.([^\\.]*)\\[.*", replacement = "\\1", x = fullName) # .matrix[
-				thisMatrixRow  = as.numeric(sub(".*\\[(.*),(.*)\\]", replacement = "\\1", x = fullName))
-				thisMatrixCol  = as.numeric(sub(".*\\[(.*),(.*)\\]", replacement = "\\2", x = fullName))
-				CIparts        = round(CIlist[n, c("estimate", "lbound", "ubound")], digits)
-				thisString     = paste0(CIparts[1], " [",CIparts[2], ", ",CIparts[3], "]")
-
-				if(grepl("^A", thisMatrixName)) {
-					a_CI[thisMatrixRow, thisMatrixCol] = thisString
-				} else if(grepl("^C", thisMatrixName)){
-					c_CI[thisMatrixRow, thisMatrixCol] = thisString
-				} else if(grepl("^E", thisMatrixName)){
-					e_CI[thisMatrixRow, thisMatrixCol] = thisString
-				} else{
-					stop(paste("Illegal matrix name: must begin with A, C, or E. You sent: ", thisMatrixName))
-				}
-			}
-			Estimates = data.frame(cbind(A_CI, C_CI, E_CI), row.names = rowNames, stringsAsFactors = FALSE)
-			names(Estimates) = paste0(rep(colNames, each = nVar), rep(1:nVar));
-			Estimates = umx_print(Estimates, digits = digits, zero.print = zero.print)
-			if(report == "html"){
-				# Depends on R2HTML::HTML
-				R2HTML::HTML(Estimates, file = "tmpCI.html", Border = 0, append = F, sortableDF = T); 
-				umx_open("tmpCI.html")
-			}
-			CI_Fit = model
-			CI_Fit$top$A$values = A_CI
-			CI_Fit$top$C$values = C_CI
-			CI_Fit$top$E$values = E_CI
-		} # end Use CIs
-	} # end list catcher?
-	
-	if(!is.na(file)) {
-		if(hasCIs & CIs){
-			umxPlotSimplex(CI_Fit, file = file, std = FALSE)
+	if (CIs) {
+		ciTab = model$output$confidenceIntervals
+		if (is.null(ciTab) || length(ciTab) == 0L) {
+			message("No confidence intervals stored in this model (fit with addCI = TRUE in umxSimplex() to request them).")
 		} else {
-			umxPlotSimplex(model, file = file, std = std)
+			ciLabels = c(paste0("at_r", 1:nVar, "c", 1:nVar), paste0("ct_r", 1:nVar, "c", 1:nVar),
+				"as_r1c1", "cs_r1c1", paste0("es_r", 1:nVar, "c", 1:nVar),
+				paste0("ai_r", 2:nVar, "c", 1:(nVar - 1)), paste0("ci_r", 2:nVar, "c", 1:(nVar - 1)))
+			present = intersect(ciLabels, rownames(ciTab))
+			if (length(present) > 0L) {
+				ciShow = as.data.frame(ciTab[present, , drop = FALSE])
+				umx_print(ciShow, digits = digits, zero.print = zero.print)
+				message("Table: Confidence intervals")
+			}
 		}
 	}
-	if(returnStd) {
-		if(CIs){
-			message("If you asked for CIs, returned model is not runnable (contains CIs not parameter values)")
-		}
-		umx_standardize(model)
+	if (!is.na(file)) {
+		umxPlotSimplex(model, file = file, std = std)
 	}
+	if (returnStd) {
+		return(invisible(xmu_standardize_Simplex(model)))
+	}
+	return(invisible(model))
 }
 
-#' @export
+#' @exportS3Method umxSummary MxModelSimplex
 umxSummary.MxModelSimplex <- umxSummarySimplex
 
 
-#' Draw and display a graphical figure of a simplex model
+#' Draw and display a graphical figure of a simplex twin model
 #'
-#' Options include digits (rounding), showing means or not, and which output format is desired.
+#' Options include digits (rounding), which variance component(s) to draw
+#' (`component = "A"` draws only the additive-genetic simplex, the historical
+#' default; `"C"`/`"E"` draw that component, `"all"` draws all three), and
+#' which output format is desired.
 #'
 #' @aliases plot.MxModelSimplex
 #' @param x The [umxSimplex()] model to display graphically
 #' @param file The name of the dot file to write: NA = none; "name" = use the name of the model
 #' @param digits How many decimals to include in path loadings (defaults to 2)
-#' @param means Whether to show means paths (defaults to FALSE)
+#' @param means Whether to show means paths (defaults to FALSE; currently unused: means are not drawn)
 #' @param std Whether to standardize the model (defaults to TRUE)
+#' @param component Which component(s) to draw: "A" (default), "C", "E", or "all"
 #' @param format = c("current", "graphviz", "DiagrammeR", "graffle")
 #' @param strip_zero Whether to strip the leading "0" and decimal point from parameter estimates (default = TRUE)
 #' @param ... Optional additional parameters
 #' @return - Optionally return the dot code
-#' @export
 #' @seealso - [plot()], [umxSummary()] work for IP, CP, GxE, SAT, simplex, ACEv, or ACE model.
 #' @seealso - [umxSimplex()]
 #' @family Plotting functions
@@ -457,221 +379,154 @@ umxSummary.MxModelSimplex <- umxSummarySimplex
 #' m1 = umxSimplex(selDVs = selDVs, sep = "_T", dzData = dzData, mzData = mzData)
 #' # plot(m1)
 #' }
-umxPlotSimplex <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE,  format = c("current", "graphviz", "DiagrammeR", "graffle"), strip_zero = TRUE, ...) {
+#' @export
+umxPlotSimplex <- function(x = NA, file = "name", digits = 2, means = FALSE, std = TRUE, component = c("A", "C", "E", "all"), format = c("current", "graphviz", "DiagrammeR", "graffle"), strip_zero = TRUE, ...) {
 	# umxPlotSimplex walks across the known matrices to obviate problems with arbitrary names in label based approaches.
-	# 1. Could add dimnames() to A, C, E?
-	if(!inherits(x, "MxModelSimplex")){
+	if (!inherits(x, "MxModelSimplex")) {
 		stop("The first parameter of umxPlotSimplex must be a umxSimplex model, you gave me a ", class(x))
 	}
 	format = match.arg(format)
-	model = x # Just to emphasise that x has to be a model 
-	if(std){
-		message("std is beta for simplex plot")
+	component = match.arg(component)
+	model = x
+	if (std) {
 		model = xmu_standardize_Simplex(model)
 	}
-	parameterKeyList = omxGetParameters(model)
-
-	# 1. extract model variables
-	nVar   = dim(model$top$as$values)[[1]]
-	selDVs = dimnames(model$MZ$data$observed)[[2]]
-	selDVs = selDVs[1:(nVar)]
-	selDVs = sub("(_T)?[0-9]$", "", selDVs)
+	nVar = dim(model$top$as$values)[[1]]
+	allDims = dimnames(model$MZ$data$observed)[[2]]
+	firstTwin = allDims[1:nVar]
+	secondTwin = allDims[(nVar + 1):(2 * nVar)]
+	stem1 = sub(".$", "", firstTwin)
+	stem2 = sub(".$", "", secondTwin)
+	selDVs = if (identical(stem1, stem2)) stem1 else firstTwin
 	manifests = selDVs
-
-	# 2. Build lists of expected paths for which to discover values
-	asLatents = paste0("as", 1:nVar)
-	csLatents = paste0("cs", 1:nVar)
-	esLatents = paste0("es", 1:nVar)
-
-	atLatents = paste0("at", 1:nVar)
-	ctLatents = paste0("ct", 1:nVar)
-	etLatents = paste0("et", 1:nVar)
-
-	aiLatents = paste0("ai", 2:(nVar))
-	ciLatents = paste0("ci", 2:(nVar))
-	eiLatents = paste0("ei", 2:(nVar))
-
-	latents   = c(atLatents, aiLatents, asLatents);
-
+	compMats = list(A = c("at", "ai", "as"), C = c("ct", "ci", "cs"), E = c("et", "ei", "es"))
+	selComps = if (component == "all") c("A", "C", "E") else component
+	latents = character(0)
+	for (comp in selComps) {
+		latents = c(latents, paste0(compMats[[comp]][1], 1:nVar),
+			paste0(compMats[[comp]][2], 2:nVar), paste0(compMats[[comp]][3], 1:nVar))
+	}
 	pre = "# Latents\n"
-	for(var in latents) {
-	   pre = paste0(pre, "\t", var, " [shape = circle];\n")
+	for (var in latents) {
+		pre = paste0(pre, "\t", var, " [shape = circle];\n")
 	}
 	pre = paste0(pre, "\n# Manifests\n")
-	for(n in c(1:nVar)) {
-	   pre = paste0(pre, "\n\t", selDVs[n], " [shape = square];")
+	for (n in c(1:nVar)) {
+		pre = paste0(pre, "\n\t", selDVs[n], " [shape = square];")
 	}
-
-	# TODO add a loop for a, c, e
-	val = round(model$top$at$values[1, 1], digits)
-	out = paste0("\n", "at1 -> at1 [dir=both, label=\"", val, "\"]")
-	out = paste0(out, ";\n", "at1 -> ", selDVs[1], " [label=\"1\"]")
-	val = round(model$top$as$values[1, 1], digits)
-	out = paste0(out, ";\n", "as1 -> as1 [dir=both, label=\"", val, "\"]")
-	out = paste0(out, ";\n", "as1 -> ", selDVs[1], " [label=\"1\"]")
-	for (i in 2:nVar) {
-		# 1's
-		out = paste0(out, ";\n", "ai", i, " -> at", i, " [label=\"1\"]")
-		out = paste0(out, ";\n", "at", i, " -> ", selDVs[i], " [label=\"1\"]")
-		out = paste0(out, ";\n", "as", i, " -> ", selDVs[i], " [label=\"1\"]")
-
-		# self2self var
-		val = round(model$top$ai$values[i, i], digits)
-		out = paste0(out, ";\n", "ai", i, " -> ai", i, " [dir=both, label=\"", val, "\"]")
-		val = round(model$top$as$values[i, i], digits)
-		out = paste0(out, ";\n", "as", i, " -> as", i, " [dir=both, label=\"", val, "\"]")
-
-		val = round(model$top$at$values[i, i], digits)
-		out = paste0(out, ";\n", "at", (i-1), " -> at", i, " [label=\"", val, "\"]")
-
+	out = ""
+	ranks = ""
+	for (comp in selComps) {
+		tP = compMats[[comp]][1]
+		iP = compMats[[comp]][2]
+		sP = compMats[[comp]][3]
+		val = round(model$top[[tP]]$values[1, 1], digits)
+		out = paste0(out, "\n", tP, "1 -> ", tP, "1 [dir=both, label=\"", val, "\"]")
+		out = paste0(out, ";\n", tP, "1 -> ", selDVs[1], " [label=\"1\"]")
+		val = round(model$top[[sP]]$values[1, 1], digits)
+		out = paste0(out, ";\n", sP, "1 -> ", sP, "1 [dir=both, label=\"", val, "\"]")
+		out = paste0(out, ";\n", sP, "1 -> ", selDVs[1], " [label=\"1\"]")
+		for (i in 2:nVar) {
+			out = paste0(out, ";\n", iP, i, " -> ", tP, i, " [label=\"1\"]")
+			out = paste0(out, ";\n", tP, i, " -> ", selDVs[i], " [label=\"1\"]")
+			out = paste0(out, ";\n", sP, i, " -> ", selDVs[i], " [label=\"1\"]")
+			val = round(model$top[[iP]]$values[i, i], digits)
+			out = paste0(out, ";\n", iP, i, " -> ", iP, i, " [dir=both, label=\"", val, "\"]")
+			val = round(model$top[[sP]]$values[i, i], digits)
+			out = paste0(out, ";\n", sP, i, " -> ", sP, i, " [dir=both, label=\"", val, "\"]")
+			val = round(model$top[[tP]]$values[i, i], digits)
+			out = paste0(out, ";\n", tP, (i - 1), " -> ", tP, i, " [label=\"", val, "\"]")
+		}
+		ranks = paste0(ranks, "\n{rank=min; ", paste0(iP, 2:nVar, collapse = " "), "};")
+		ranks = paste0(ranks, "\n{rank=same; ", paste0(tP, 1:nVar, collapse = " "), "};")
+		ranks = paste0(ranks, "\n{rank=max; ", paste0(sP, 1:nVar, collapse = " "), "};")
 	}
-	ranks = paste0("\n{rank=min; ", paste0("ai", 2:nVar, collapse = " "),  "};")
-	ranks = paste0(ranks, "\n{rank=same; ", paste0(selDVs, collapse = " "),  "};")
-	ranks = paste0(ranks, "\n{rank=same; ", paste0("at", 1:nVar, collapse = " "),  "};")
-	ranks = paste0(ranks, "\n{rank=max; ", paste0("as", 1:nVar, collapse = " "),  "};")
-	# ranks = paste0("{rank=sink; ", paste(cSpecifics, collapse = "; "), "}");
-
-	# CIstr = xmu_get_CI(model, label = thisParam, prefix = "top.", suffix = "_std", digits = digits)
-
-	digraph = paste0("digraph G {\nsplines=false;\n", pre, ranks, out, "\n}");
-	if(format != "current"){
-		tmp = umx_set_plot_format(silent=TRUE)
+	ranks = paste0("\n{rank=same; ", paste0(selDVs, collapse = " "), "};", ranks)
+	digraph = paste0("digraph G {\nsplines=false;\n", pre, ranks, out, "\n}")
+	if (format != "current") {
+		tmp = umx_set_plot_format(silent = TRUE)
 		umx_set_plot_format(format)
 		on.exit(umx_set_plot_format(tmp), add = TRUE)
 		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
 		umx_set_plot_format(tmp)
-	}else{
-		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)		
+	} else {
+		xmu_dot_maker(model, file, digraph, strip_zero = strip_zero)
 	}
 }
 
-#' @export
+#' @exportS3Method plot MxModelSimplex
 plot.MxModelSimplex <- umxPlotSimplex
 
-#' Standardize a Simplex twin model
+#' Standardize a twin simplex model
 #'
-#' xmu_standardize_Simplex
+#' Standardizes a fitted [umxSimplex()] model in place (on a copy): the
+#' diagonal variance matrices (`at`, `ct`, `et`, `as`, `cs`, `es`) are scaled
+#' to variance shares (`D^-1 X D^-1` with `D` the phenotypic SDs from the
+#' fitted `ACE` algebra), and the coefficient matrices (`ai`, `ci`, `ei`)
+#' are scaled by phenotypic-SD similarity (`ai_std = D^-1 ai D`), so each
+#' standardized component equals `D^-1 A D^-1` (etc.) exactly. After standardisation
+#' and re-evaluation, `diag(ACE)` is 1 at every wave.
 #'
-#' @param model an [umxSimplex()] model to standardize
-#' @param ... Other options
-#' @return - Standardized Simplex [umxSimplex()] model
+#' @param model an [umxSimplex()] model to standardize (single model or list)
+#' @return - Standardized model (or list of standardized models)
 #' @export
-#' @family xmu internal not for end user
-#' @references <https://tbates.github.io>,  <https://github.com/tbates/umx>
+#' @seealso - [umxSimplex()]
+#' @family Twin Modeling Functions
 #' @examples
 #' \dontrun{
 #' data(iqdat)
 #' mzData = subset(iqdat, zygosity == "MZ")
 #' dzData = subset(iqdat, zygosity == "DZ")
-#' m1  = umxSimplex(selDVs = paste0("IQ_age", 1:4), sep = "_T", 
-#' 			dzData = dzData, mzData = mzData, tryHard = "yes")
-#' std = xmu_standardize_Simplex(m1)
+#' m1  = umxSimplex(selDVs = paste0("IQ_age", 1:4), sep = "_T",
+#'        dzData = dzData, mzData = mzData, tryHard = "yes")
+#' mStd = xmu_standardize_Simplex(m1)
 #' }
-#' 
-xmu_standardize_Simplex <- function(model, ...) {
-	if(typeof(model) == "list"){ # Call self recursively
-		for(thisFit in model) {
-			message("Output for Model: ", thisFit$name)
-			umx_standardize(thisFit)
+xmu_standardize_Simplex <- function(model) {
+	if (typeof(model) == "list") {
+		out = list()
+		for (i in seq_along(model)) {
+			out[[i]] = xmu_standardize_Simplex(model[[i]])
 		}
-	} else {
-		if(!umx_has_been_run(model)){
-			stop("I can only standardize Simplex models that have been run. First do\n",
-			"yourModel = mxRun(yourModel)")
-		}
-		selDVs = model$MZ$expectation$dims
-		nVar   = length(selDVs)/2;
-
-		# Get raw values
-		At = model$top$at$values
-		Ct = model$top$ct$values
-		Et = model$top$et$values
-
-		As = model$top$as$values # Do these ever not all equal each other?
-		Cs = model$top$cs$values
-		Es = model$top$es$values
-
-		Ai = model$top$ai$values
-		Ci = model$top$ci$values
-		Ei = model$top$ei$values
-
-		# Calculate standardized variance components
-		I = model$top$I$values   # nVar Identity matrix
-		ACE = model$top$ACE$result  # A +C + E = Total variance
-		InvVAR = solve(I * ACE) # Inverse of diagonal matrix of SDs
-
-		model$top$at$values = InvVAR %*% At # standardized at
-		model$top$ct$values = InvVAR %*% Ct # standardized ct
-		model$top$et$values = InvVAR %*% Et # standardized et
-
-		model$top$as$values = InvVAR %*% As # standardized as
-		model$top$cs$values = InvVAR %*% Cs # standardized cs
-		model$top$es$values = InvVAR %*% Es # standardized es
-
-		model$top$ai$values = InvVAR %*% Ai # standardized ai
-		model$top$ci$values = InvVAR %*% Ci # standardized ci
-		model$top$ei$values = InvVAR %*% Ei # standardized ei
-	
-		return(model)
+		names(out) = names(model)
+		return(out)
 	}
+	if (!inherits(model, "MxModelSimplex")) {
+		stop("xmu_standardize_Simplex: model must be an MxModelSimplex, you gave me a ", class(model)[1])
+	}
+	ACEresult = model$top$ACE$result
+	if (is.null(ACEresult)) {
+		stop("xmu_standardize_Simplex: model has no fitted ACE algebra result; run it first.")
+	}
+	phenVar = diag(ACEresult)
+	if (any(!is.finite(phenVar)) || any(phenVar <= 0)) {
+		stop("xmu_standardize_Simplex: phenotypic variances must be positive to standardize (got ",
+			paste(round(phenVar, 4), collapse = ", "), ").")
+	}
+	nVar = length(phenVar)
+	# Variance matrices: shares of phenotypic variance
+	Dinv = diag(1 / sqrt(phenVar))
+	for (matName in c("at", "ct", "et", "as", "cs", "es")) {
+		model$top[[matName]]$values = Dinv %*% model$top[[matName]]$values %*% Dinv
+	}
+	# as/cs share one label across waves; per-wave scaling gives distinct
+	# values, so give each diagonal entry its own label in the copy.
+	for (matName in c("as", "cs")) {
+		lab = model$top[[matName]]$labels
+		for (i in 1:nVar) lab[i, i] = paste0(matName, "_r", i, "c", i)
+		model$top[[matName]]$labels = lab
+	}
+	# Coefficient matrices: similarity scaling by phenotypic SDs, so
+	# solve(I - ai_std) = D^-1 solve(I - ai) D and A_std = D^-1 A D^-1 exactly.
+	phenSD = sqrt(phenVar)
+	for (coefName in c("ai", "ci", "ei")) {
+		model$top[[coefName]]$values = model$top[[coefName]]$values * outer(1 / phenSD, phenSD)
+	}
+	return(model)
 }
+
 #' @export
 umx_standardize.MxModelSimplex <- xmu_standardize_Simplex
 
-# xmu_standardize_Simplex <- function(model, ...) {
-# 	if(typeof(model) == "list"){ # Call self recursively
-# 		for(thisFit in model) {
-# 			message("Output for Model: ", thisFit$name)
-# 			umx_standardize(thisFit)
-# 		}
-# 	} else {
-# 		if(!umx_has_been_run(model)){
-# 			stop("I can only standardize Simplex models that have been run. Just do\n",
-# 			"yourModel = mxRun(yourModel)")
-# 		}
-# 		selDVs = model$MZ$expectation$dims
-# 		nVar   = length(selDVs)/2;
-#
-# 		# Get raw values
-# 		at = model$top$at$values
-# 		ct = model$top$ct$values
-# 		et = model$top$et$values
-#
-# 		as = model$top$as$values # Do these ever not all equal each other?
-# 		cs = model$top$cs$values
-# 		es = model$top$es$values
-#
-# 		ai = model$top$ai$values
-# 		ci = model$top$ci$values
-# 		ei = model$top$ei$values
-#
-# 		# Calculate standardized variance components
-# 		I = model$top$I$values   # nVar Identity matrix
-# 		ACE = model$top$ACE$result  # A +C + E = Total variance
-# 		InvSD = solve(sqrt(I * ACE)) # Inverse of diagonal matrix of standard deviations  (same as "(\sqrt(I.ACE))~"
-#
-# 		# Put Standardized _path_ coefficients back into model
-# 		# model$top$A@result = InvSD %&% A # Standardized variance-covariance components
-# 		# model$top$C@result = InvSD %&% C
-# 		# model$top$E@result = InvSD %&% E
-#
-# 		model$top$at$values = InvSD %*% at # standardized at
-# 		model$top$ct$values = InvSD %*% ct # standardized ct
-# 		model$top$et$values = InvSD %*% et # standardized et
-#
-# 		model$top$as$values = InvSD %*% as # standardized as
-# 		model$top$cs$values = InvSD %*% cs # standardized cs
-# 		model$top$es$values = InvSD %*% es # standardized es
-#
-# 		model$top$ai$values = InvSD %*% ai # standardized ai
-# 		model$top$ci$values = InvSD %*% ci # standardized ci
-# 		model$top$ei$values = InvSD %*% ei # standardized ei
-#
-# 		return(model)
-# 	}
-# }
-#' # @export
-# umx_standardize.MxModelSimplex <- xmu_standardize_Simplex
 
 # ==============================================================================
 # Longitudinal quasi-simplex and STARTS models (single-group, RAM-based)

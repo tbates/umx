@@ -2,8 +2,7 @@
 % Please edit documentation in R/umx_build_umxSimplex.R
 \name{umxSummarySimplex}
 \alias{umxSummarySimplex}
-\alias{umxSummary.MxModelSimplex}
-\title{Shows a compact, publication-style, summary of a Simplex model.}
+\title{Shows a compact, publication-style summary of a Simplex twin model}
 \usage{
 umxSummarySimplex(
   model,
@@ -22,60 +21,81 @@ umxSummarySimplex(
 )
 }
 \arguments{
-\item{model}{an \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}} to summarize}
+\item{model}{\itemize{
+\item The \code{\link[=umxSimplex]{umxSimplex()}} model to summarize.
+}}
 
-\item{digits}{round to how many digits (default = 2)}
+\item{digits}{\itemize{
+\item number of decimals to print (defaults to 2)
+}}
 
-\item{file}{The name of the dot file to write: "name" = use the name of the model.
-Defaults to NA = no plot.}
+\item{file}{\itemize{
+\item if not \code{NA}, name of the plot file to write
+(via \code{\link[=umxPlotSimplex]{umxPlotSimplex()}})
+}}
 
-\item{comparison}{you can run mxCompare on a comparison model (default = NULL)}
+\item{comparison}{\itemize{
+\item Optionally, a model to compare.
+}}
 
-\item{std}{Whether to standardize the output (default = TRUE)}
+\item{std}{\itemize{
+\item Whether to show the standardized solution (defaults to TRUE)
+}}
 
-\item{showRg}{(T/F) Whether to show the genetic correlations (default = FALSE)}
+\item{showRg}{\itemize{
+\item Whether to show A/C/E correlations (defaults to FALSE)
+}}
 
-\item{CIs}{Whether to show Confidence intervals if they exist (default = TRUE)}
+\item{CIs}{\itemize{
+\item Whether to show confidence intervals if stored in the model
+(defaults to TRUE; fit with \code{addCI = TRUE} in \code{\link[=umxSimplex]{umxSimplex()}} to store them)
+}}
 
-\item{report}{If "html", then open an html table of the results (default = 'markdown')}
+\item{report}{\itemize{
+\item Not currently used beyond markdown tables
+(html writes trans/innov/spec tables to .html files)
+}}
 
-\item{returnStd}{Whether to return the standardized form of the model (default = FALSE)}
+\item{returnStd}{\itemize{
+\item Whether to return the standardized model (defaults to FALSE)
+}}
 
-\item{extended}{how much to report (default = FALSE)}
+\item{extended}{\itemize{
+\item Whether to show the full unstandardized A/C/E component matrices (defaults to FALSE)
+}}
 
-\item{zero.print}{How to show zeros (default = ".")}
+\item{zero.print}{\itemize{
+\item how to print zeros (defaults to ".")
+}}
 
-\item{show}{Here to support being called from generic xmu_safe_run_summary. User should ignore: can be c("std", "raw")}
+\item{show}{\itemize{
+\item Deprecated compatibility switch: "std" (default) shows the
+standardized solution when \code{std = TRUE}; "raw" forces \code{std = FALSE}.
+}}
 
-\item{...}{Other parameters to control model summary}
+\item{...}{Additional parameters (unused)}
 }
 \value{
 \itemize{
-\item optional \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}}
+\item Invisibly returns the model (or the standardized model when
+\code{returnStd = TRUE}).
 }
 }
 \description{
-Summarize a fitted Simplex model returned by \code{\link[=umxSimplex]{umxSimplex()}}. Can control digits, report comparison model fits,
-optionally show the Rg (genetic and environmental correlations), and show confidence intervals. the report parameter allows
-drawing the tables to a web browser where they may readily be copied into non-markdown programs like Word.
-}
-\details{
-See documentation for other umx models here: \code{\link[=umxSummary]{umxSummary()}}.
+Summarize a fitted Simplex model returned by \code{\link[=umxSimplex]{umxSimplex()}}. Can control
+digits, report comparison model fits, show the genetic/environmental
+correlations, CIs (when stored in the model), or return the standardized
+model.
 }
 \examples{
 \dontrun{
-# 4 time model
-# Select Data
 data(iqdat)
-mzData <- subset(iqdat, zygosity == "MZ")
-dzData <- subset(iqdat, zygosity == "DZ")
-vars = c("IQ_age1", "IQ_age2", "IQ_age3", "IQ_age4")
-m1= umxSimplex(selDVs= vars, sep= "_T", dzData= dzData, mzData= mzData, tryHard= "yes")
-umxSummary(m1, file = NA);
+mzData = subset(iqdat, zygosity == "MZ")
+dzData = subset(iqdat, zygosity == "DZ")
+vars = paste0("IQ_age", 1:3)
+m1 = umxSimplex(selDVs = vars, sep = "_T", dzData = dzData, mzData = mzData, tryHard = "yes")
+umxSummary(m1)
 }
-}
-\references{
-\url{https://tbates.github.io},  \url{https://github.com/tbates/umx}
 }
 \seealso{
 \itemize{
@@ -120,6 +140,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxSummaryLGCM]{umxSummaryLGCM()}},
 \code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
 \code{\link[=umxTwinMaker]{umxTwinMaker()}},
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}},
+\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}}
 }
 \concept{Twin Modeling Functions}

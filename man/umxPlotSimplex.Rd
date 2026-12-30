@@ -3,7 +3,7 @@
 \name{umxPlotSimplex}
 \alias{umxPlotSimplex}
 \alias{plot.MxModelSimplex}
-\title{Draw and display a graphical figure of a simplex model}
+\title{Draw and display a graphical figure of a simplex twin model}
 \usage{
 umxPlotSimplex(
   x = NA,
@@ -11,6 +11,7 @@ umxPlotSimplex(
   digits = 2,
   means = FALSE,
   std = TRUE,
+  component = c("A", "C", "E", "all"),
   format = c("current", "graphviz", "DiagrammeR", "graffle"),
   strip_zero = TRUE,
   ...
@@ -23,9 +24,11 @@ umxPlotSimplex(
 
 \item{digits}{How many decimals to include in path loadings (defaults to 2)}
 
-\item{means}{Whether to show means paths (defaults to FALSE)}
+\item{means}{Whether to show means paths (defaults to FALSE; currently unused: means are not drawn)}
 
 \item{std}{Whether to standardize the model (defaults to TRUE)}
+
+\item{component}{Which component(s) to draw: "A" (default), "C", "E", or "all"}
 
 \item{format}{= c("current", "graphviz", "DiagrammeR", "graffle")}
 
@@ -39,7 +42,10 @@ umxPlotSimplex(
 }
 }
 \description{
-Options include digits (rounding), showing means or not, and which output format is desired.
+Options include digits (rounding), which variance component(s) to draw
+(\code{component = "A"} draws only the additive-genetic simplex, the historical
+default; \code{"C"}/\code{"E"} draw that component, \code{"all"} draws all three), and
+which output format is desired.
 }
 \examples{
 \dontrun{

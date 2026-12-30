@@ -2,164 +2,81 @@
 % Please edit documentation in R/umx_build_umxSimplex.R
 \name{xmu_standardize_Simplex}
 \alias{xmu_standardize_Simplex}
-\title{Standardize a Simplex twin model}
+\title{Standardize a twin simplex model}
 \usage{
-xmu_standardize_Simplex(model, ...)
+xmu_standardize_Simplex(model)
 }
 \arguments{
-\item{model}{an \code{\link[=umxSimplex]{umxSimplex()}} model to standardize}
-
-\item{...}{Other options}
+\item{model}{an \code{\link[=umxSimplex]{umxSimplex()}} model to standardize (single model or list)}
 }
 \value{
 \itemize{
-\item Standardized Simplex \code{\link[=umxSimplex]{umxSimplex()}} model
+\item Standardized model (or list of standardized models)
 }
 }
 \description{
-xmu_standardize_Simplex
+Standardizes a fitted \code{\link[=umxSimplex]{umxSimplex()}} model in place (on a copy): the
+diagonal variance matrices (\code{at}, \code{ct}, \code{et}, \code{as}, \code{cs}, \code{es}) are scaled
+to variance shares (\verb{D^-1 X D^-1} with \code{D} the phenotypic SDs from the
+fitted \code{ACE} algebra), and the coefficient matrices (\code{ai}, \code{ci}, \code{ei})
+are scaled by phenotypic-SD similarity (\verb{ai_std = D^-1 ai D}), so each
+standardized component equals \verb{D^-1 A D^-1} (etc.) exactly. After standardisation
+and re-evaluation, \code{diag(ACE)} is 1 at every wave.
 }
 \examples{
 \dontrun{
 data(iqdat)
 mzData = subset(iqdat, zygosity == "MZ")
 dzData = subset(iqdat, zygosity == "DZ")
-m1  = umxSimplex(selDVs = paste0("IQ_age", 1:4), sep = "_T", 
-			dzData = dzData, mzData = mzData, tryHard = "yes")
-std = xmu_standardize_Simplex(m1)
+m1  = umxSimplex(selDVs = paste0("IQ_age", 1:4), sep = "_T",
+       dzData = dzData, mzData = mzData, tryHard = "yes")
+mStd = xmu_standardize_Simplex(m1)
 }
-
-}
-\references{
-\url{https://tbates.github.io},  \url{https://github.com/tbates/umx}
 }
 \seealso{
-Other xmu internal not for end user:
-\code{\link[=mx_make]{mx_make()}},
-\code{\link[=umxModel]{umxModel()}},
-\code{\link[=umxRenameMatrix]{umxRenameMatrix()}},
-\code{\link[=umx_APA_pval]{umx_APA_pval()}},
-\code{\link[=umx_fun_mean_sd]{umx_fun_mean_sd()}},
-\code{\link[=umx_get_bracket_addresses]{umx_get_bracket_addresses()}},
-\code{\link[=umx_make]{umx_make()}},
-\code{\link[=umx_standardize]{umx_standardize()}},
-\code{\link[=umx_string_to_algebra]{umx_string_to_algebra()}},
-\code{\link[=xmuHasSquareBrackets]{xmuHasSquareBrackets()}},
-\code{\link[=xmuLabel_MATRIX_Model]{xmuLabel_MATRIX_Model()}},
-\code{\link[=xmuLabel_Matrix]{xmuLabel_Matrix()}},
-\code{\link[=xmuLabel_RAM_Model]{xmuLabel_RAM_Model()}},
-\code{\link[=xmuMI]{xmuMI()}},
-\code{\link[=xmuMakeOneHeadedPathsFromPathList]{xmuMakeOneHeadedPathsFromPathList()}},
-\code{\link[=xmuMakeTwoHeadedPathsFromPathList]{xmuMakeTwoHeadedPathsFromPathList()}},
-\code{\link[=xmuMaxLevels]{xmuMaxLevels()}},
-\code{\link[=xmuMinLevels]{xmuMinLevels()}},
-\code{\link[=xmuPropagateLabels]{xmuPropagateLabels()}},
-\code{\link[=xmuRAM2Ordinal]{xmuRAM2Ordinal()}},
-\code{\link[=xmuTwinSuper_Continuous]{xmuTwinSuper_Continuous()}},
-\code{\link[=xmuTwinSuper_NoBinary]{xmuTwinSuper_NoBinary()}},
-\code{\link[=xmuTwinUpgradeMeansToCovariateModel]{xmuTwinUpgradeMeansToCovariateModel()}},
-\code{\link[=xmu_CI_merge]{xmu_CI_merge()}},
-\code{\link[=xmu_CI_stash]{xmu_CI_stash()}},
-\code{\link[=xmu_DF_to_mxData_TypeCov]{xmu_DF_to_mxData_TypeCov()}},
-\code{\link[=xmu_PadAndPruneForDefVars]{xmu_PadAndPruneForDefVars()}},
-\code{\link[=xmu_WLS_align_jacobian]{xmu_WLS_align_jacobian()}},
-\code{\link[=xmu_WLS_align_weight]{xmu_WLS_align_weight()}},
-\code{\link[=xmu_WLS_polycor_names]{xmu_WLS_polycor_names()}},
-\code{\link[=xmu_bracket_address2rclabel]{xmu_bracket_address2rclabel()}},
-\code{\link[=xmu_catml_df3_diagnostic]{xmu_catml_df3_diagnostic()}},
-\code{\link[=xmu_catml_discrepancy_at_WLS]{xmu_catml_discrepancy_at_WLS()}},
-\code{\link[=xmu_catml_eval_model]{xmu_catml_eval_model()}},
-\code{\link[=xmu_catml_implied_correlation]{xmu_catml_implied_correlation()}},
-\code{\link[=xmu_catml_wls_v]{xmu_catml_wls_v()}},
-\code{\link[=xmu_cell_is_on]{xmu_cell_is_on()}},
-\code{\link[=xmu_check_levels_identical]{xmu_check_levels_identical()}},
-\code{\link[=xmu_check_needs_means]{xmu_check_needs_means()}},
-\code{\link[=xmu_check_variance]{xmu_check_variance()}},
-\code{\link[=xmu_clean_label]{xmu_clean_label()}},
-\code{\link[=xmu_collate_reliabilities]{xmu_collate_reliabilities()}},
-\code{\link[=xmu_collate_tables]{xmu_collate_tables()}},
-\code{\link[=xmu_compare_constraint_note]{xmu_compare_constraint_note()}},
-\code{\link[=xmu_compare_robust_ML]{xmu_compare_robust_ML()}},
-\code{\link[=xmu_data_missing]{xmu_data_missing()}},
-\code{\link[=xmu_data_swap_a_block]{xmu_data_swap_a_block()}},
-\code{\link[=xmu_de_apply_censor_thresholds]{xmu_de_apply_censor_thresholds()}},
-\code{\link[=xmu_de_parse_censor_meta]{xmu_de_parse_censor_meta()}},
-\code{\link[=xmu_de_parse_censor_rule]{xmu_de_parse_censor_rule()}},
-\code{\link[=xmu_de_release_binary_v1]{xmu_de_release_binary_v1()}},
-\code{\link[=xmu_describe_data_WLS]{xmu_describe_data_WLS()}},
-\code{\link[=xmu_dot_make_paths]{xmu_dot_make_paths()}},
-\code{\link[=xmu_dot_make_residuals]{xmu_dot_make_residuals()}},
-\code{\link[=xmu_dot_maker]{xmu_dot_maker()}},
-\code{\link[=xmu_dot_move_ranks]{xmu_dot_move_ranks()}},
-\code{\link[=xmu_dot_rank_str]{xmu_dot_rank_str()}},
-\code{\link[=xmu_extract_column]{xmu_extract_column()}},
-\code{\link[=xmu_gaussian_em_fiml]{xmu_gaussian_em_fiml()}},
-\code{\link[=xmu_get_CI]{xmu_get_CI()}},
-\code{\link[=xmu_has_summary_mxData]{xmu_has_summary_mxData()}},
-\code{\link[=xmu_invert_matrix]{xmu_invert_matrix()}},
-\code{\link[=xmu_is_double_entry_model]{xmu_is_double_entry_model()}},
-\code{\link[=xmu_is_ordinal_WLS]{xmu_is_ordinal_WLS()}},
-\code{\link[=xmu_lavaan_process_group]{xmu_lavaan_process_group()}},
-\code{\link[=xmu_make_TwinSuperModel]{xmu_make_TwinSuperModel()}},
-\code{\link[=xmu_make_bin_cont_pair_data]{xmu_make_bin_cont_pair_data()}},
-\code{\link[=xmu_make_mxData]{xmu_make_mxData()}},
-\code{\link[=xmu_match.arg]{xmu_match.arg()}},
-\code{\link[=xmu_match_fiml_moments]{xmu_match_fiml_moments()}},
-\code{\link[=xmu_mxData_summary]{xmu_mxData_summary()}},
-\code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
-\code{\link[=xmu_nlcfa_copy_starts]{xmu_nlcfa_copy_starts()}},
-\code{\link[=xmu_nlcfa_diagnostics]{xmu_nlcfa_diagnostics()}},
-\code{\link[=xmu_nlcfa_gh_quadrature]{xmu_nlcfa_gh_quadrature()}},
-\code{\link[=xmu_nlcfa_latent_moments]{xmu_nlcfa_latent_moments()}},
-\code{\link[=xmu_nlcfa_pick_better]{xmu_nlcfa_pick_better()}},
-\code{\link[=xmu_nlcfa_resolve_bounds]{xmu_nlcfa_resolve_bounds()}},
-\code{\link[=xmu_nlcfa_shash_grid]{xmu_nlcfa_shash_grid()}},
-\code{\link[=xmu_nlcfa_start_values]{xmu_nlcfa_start_values()}},
-\code{\link[=xmu_paste_intervals]{xmu_paste_intervals()}},
-\code{\link[=xmu_path2twin]{xmu_path2twin()}},
-\code{\link[=xmu_path_regex]{xmu_path_regex()}},
-\code{\link[=xmu_print_algebras]{xmu_print_algebras()}},
-\code{\link[=xmu_ram_de_apply_censor_thresholds]{xmu_ram_de_apply_censor_thresholds()}},
-\code{\link[=xmu_ram_de_parse_censor_meta]{xmu_ram_de_parse_censor_meta()}},
-\code{\link[=xmu_rclabel_2_bracket_address]{xmu_rclabel_2_bracket_address()}},
-\code{\link[=xmu_relevel_factors]{xmu_relevel_factors()}},
-\code{\link[=xmu_require_summary_mxData]{xmu_require_summary_mxData()}},
-\code{\link[=xmu_robust_ML_fit]{xmu_robust_ML_fit()}},
-\code{\link[=xmu_safe_run_summary]{xmu_safe_run_summary()}},
-\code{\link[=xmu_savalei_fit_cfi]{xmu_savalei_fit_cfi()}},
-\code{\link[=xmu_savalei_fit_rmsea]{xmu_savalei_fit_rmsea()}},
-\code{\link[=xmu_savalei_fit_tli]{xmu_savalei_fit_tli()}},
-\code{\link[=xmu_savalei_null_scaling_factor]{xmu_savalei_null_scaling_factor()}},
-\code{\link[=xmu_savalei_polycor_blocks]{xmu_savalei_polycor_blocks()}},
-\code{\link[=xmu_savalei_scaling_factor]{xmu_savalei_scaling_factor()}},
-\code{\link[=xmu_set_sep_from_suffix]{xmu_set_sep_from_suffix()}},
-\code{\link[=xmu_show_fit_or_comparison]{xmu_show_fit_or_comparison()}},
-\code{\link[=xmu_simplex_corner]{xmu_simplex_corner()}},
-\code{\link[=xmu_slodr_summary_row]{xmu_slodr_summary_row()}},
-\code{\link[=xmu_standardize_ACE]{xmu_standardize_ACE()}},
-\code{\link[=xmu_standardize_ACEcov]{xmu_standardize_ACEcov()}},
-\code{\link[=xmu_standardize_ACEv]{xmu_standardize_ACEv()}},
-\code{\link[=xmu_standardize_CP]{xmu_standardize_CP()}},
-\code{\link[=xmu_standardize_IP]{xmu_standardize_IP()}},
-\code{\link[=xmu_standardize_LISREL]{xmu_standardize_LISREL()}},
-\code{\link[=xmu_standardize_RAM]{xmu_standardize_RAM()}},
-\code{\link[=xmu_standardize_SexLim]{xmu_standardize_SexLim()}},
-\code{\link[=xmu_start_value_list]{xmu_start_value_list()}},
-\code{\link[=xmu_starts]{xmu_starts()}},
-\code{\link[=xmu_summary_RAM_group_parameters]{xmu_summary_RAM_group_parameters()}},
-\code{\link[=xmu_synthetic_privacy_audit]{xmu_synthetic_privacy_audit()}},
-\code{\link[=xmu_threshold_id_RAM]{xmu_threshold_id_RAM()}},
-\code{\link[=xmu_threshold_id_twin_check]{xmu_threshold_id_twin_check()}},
-\code{\link[=xmu_topo_sort]{xmu_topo_sort()}},
-\code{\link[=xmu_twin_add_WeightMatrices]{xmu_twin_add_WeightMatrices()}},
-\code{\link[=xmu_twin_check]{xmu_twin_check()}},
-\code{\link[=xmu_twin_get_var_names]{xmu_twin_get_var_names()}},
-\code{\link[=xmu_twin_intervals]{xmu_twin_intervals()}},
-\code{\link[=xmu_twin_make_def_means_mats_and_alg]{xmu_twin_make_def_means_mats_and_alg()}},
-\code{\link[=xmu_twin_saturated_moments]{xmu_twin_saturated_moments()}},
-\code{\link[=xmu_twin_upgrade_selDvs2SelVars]{xmu_twin_upgrade_selDvs2SelVars()}},
-\code{\link[=xmu_update_covar]{xmu_update_covar()}},
-\code{\link[=xmu_wls_display_chi]{xmu_wls_display_chi()}},
-\code{\link[=xmu_wls_extract_WV]{xmu_wls_extract_WV()}}
+\itemize{
+\item \code{\link[=umxSimplex]{umxSimplex()}}
 }
-\concept{xmu internal not for end user}
+
+Other Twin Modeling Functions:
+\code{\link[=power.ACE.test]{power.ACE.test()}},
+\code{\link{umx}},
+\code{\link[=umxACE]{umxACE()}},
+\code{\link[=umxACE_DE]{umxACE_DE()}},
+\code{\link[=umxACE_GLM]{umxACE_GLM()}},
+\code{\link[=umxACEcov]{umxACEcov()}},
+\code{\link[=umxACEv]{umxACEv()}},
+\code{\link[=umxCP]{umxCP()}},
+\code{\link[=umxCP_DE]{umxCP_DE()}},
+\code{\link[=umxCloud]{umxCloud()}},
+\code{\link[=umxDiffMZ]{umxDiffMZ()}},
+\code{\link[=umxDiscTwin]{umxDiscTwin()}},
+\code{\link[=umxDoC]{umxDoC()}},
+\code{\link[=umxDoCp]{umxDoCp()}},
+\code{\link[=umxGxE]{umxGxE()}},
+\code{\link[=umxGxE_window]{umxGxE_window()}},
+\code{\link[=umxGxEbiv]{umxGxEbiv()}},
+\code{\link[=umxIP]{umxIP()}},
+\code{\link[=umxIP_DE]{umxIP_DE()}},
+\code{\link[=umxLGCM]{umxLGCM()}},
+\code{\link[=umxMRDoC]{umxMRDoC()}},
+\code{\link[=umxReduce]{umxReduce()}},
+\code{\link[=umxReduceACE]{umxReduceACE()}},
+\code{\link[=umxReduceGxE]{umxReduceGxE()}},
+\code{\link[=umxReduceSexLim]{umxReduceSexLim()}},
+\code{\link[=umxRotate.MxModelCP]{umxRotate.MxModelCP()}},
+\code{\link[=umxSexLim]{umxSexLim()}},
+\code{\link[=umxSimplex]{umxSimplex()}},
+\code{\link[=umxSummarizeTwinData]{umxSummarizeTwinData()}},
+\code{\link[=umxSummaryACE]{umxSummaryACE()}},
+\code{\link[=umxSummaryACE_GLM]{umxSummaryACE_GLM()}},
+\code{\link[=umxSummaryACEv]{umxSummaryACEv()}},
+\code{\link[=umxSummaryDoC]{umxSummaryDoC()}},
+\code{\link[=umxSummaryGxEbiv]{umxSummaryGxEbiv()}},
+\code{\link[=umxSummaryLGCM]{umxSummaryLGCM()}},
+\code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
+\code{\link[=umxSummarySimplex]{umxSummarySimplex()}},
+\code{\link[=umxTwinMaker]{umxTwinMaker()}},
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+}
+\concept{Twin Modeling Functions}
