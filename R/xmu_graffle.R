@@ -210,7 +210,7 @@ xmu_graffle_is_near_zero <- function(label, numVal, style = "solid", threshold =
 	return(FALSE)
 }
 
-#' Parse a DOT edge color name or hex string into sRGB [0, 1] (internal)
+#' Parse a DOT edge color name or hex string into sRGB `[0, 1]` (internal)
 #'
 #' Maps standard umx selection-step colors (`"red"`, `"green"`, `"blue"`) to
 #' readable publication tones and falls back to `grDevices::col2rgb()` for any

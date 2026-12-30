@@ -1,4 +1,4 @@
-#' Purcell (2002) Bivariate GxE model: Suitable when twins differ on the moderator.
+#' Purcell (2002) Bivariate GxE model: Suitable when twins differ on the moderator
 #'
 #' GxE interaction models test the hypothesis that the strength of genetic 
 #' and environmental influences vary parametrically across levels of a measured environment.
@@ -60,7 +60,7 @@
 #' variable. When a phenotype is skewed and correlated with the moderator, mean differences
 #' across the moderator fall into stretched or compressed tails of the scale, which can induce
 #' spurious GxE moderation (in the direction of `sign(skew) * sign(r)`) or mask and reverse
-#' true effects. Even high correlation between raw and rescaled scores (`r > 0.97`) does not
+#' true effects. Even high correlation between raw and rescaled scores (r > 0.97) does not
 #' protect against scaling artifacts. When the DV is substantially skewed and correlated with
 #' the moderator, `umxGxEbiv` emits a diagnostic warning rather than auto-transforming the DV,
 #' because genuine GxE itself induces marginal non-normality and blindly normalizing can

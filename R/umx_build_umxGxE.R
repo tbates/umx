@@ -1,6 +1,6 @@
 # R/umx_build_umxGxE.R
 
-#' umxGxE: Implements ACE models with moderation of paths, e.g. by SES.
+#' umxGxE: Implements ACE models with moderation of paths, e.g. by SES
 #'
 #' Make a 2-group GxE (moderated ACE) model (Purcell, 2002). GxE interaction studies test the hypothesis that the strength
 #' of genetic (or environmental) influence varies parametrically (usually linear effects on path estimates)
@@ -46,7 +46,7 @@
 #' When a phenotype is skewed and correlated with the moderator, mean differences across the
 #' moderator map onto stretched or compressed regions of the scale, which can induce spurious
 #' GxE moderation (in the direction of `sign(skew) * sign(r)`) or mask and reverse true
-#' moderation. High correlation between raw and rescaled scores (`r > 0.97`) does not protect
+#' moderation. High correlation between raw and rescaled scores (r > 0.97) does not protect
 #' against scaling artifacts. When continuous DVs are substantially skewed and correlated with
 #' the moderator, `umxGxE` emits a diagnostic warning rather than transforming the data
 #' automatically, because genuine GxE itself produces marginal non-normality and blindly

@@ -38,7 +38,7 @@
 #' to .25 to model dominance effects.
 #'
 #' Variance components (`at`, `ct`, `as`, `cs`, `es` diagonals) are bounded
-#' below at 0 and innovation proportions (`ai`, `ci`) to [-1, 1]. Innovation
+#' below at 0 and innovation proportions (`ai`, `ci`) to `[-1, 1]`. Innovation
 #' starts are proportions (0.5); transmitted and specific starts come from
 #' `xmu_starts()` divided by 3.
 #'
