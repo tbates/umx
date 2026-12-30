@@ -32,6 +32,17 @@
 	umx_set_separator(umx_default_separator = ",")
 	umx_set_silent(FALSE)
 	umx_set_table_format("markdown")
+	# Use all performance cores by default (OpenMx defaults to 1 for CRAN checks).
+	# Skip under R CMD check (R_TESTS set; NOT_CRAN=false under testthat), when the
+	# user set OMP_NUM_THREADS, when a thread count was already chosen,
+	# or if this OpenMx build has no OpenMP.
+	tryCatch({
+		inCranCheck = nzchar(Sys.getenv("R_TESTS")) || identical(Sys.getenv("NOT_CRAN"), "false")
+		if (!inCranCheck && !nzchar(Sys.getenv("OMP_NUM_THREADS")) &&
+				isTRUE(OpenMx::imxHasOpenMP()) && mxOption(NULL, "Number of Threads") == 1) {
+			umx_set_cores(0, silent = TRUE)
+		}
+	}, error = function(e) NULL)
 	umx_complete_dollar()
 	packageStartupMessage("For an overview type '?umx'")
 	# Soft note when OpenMx is stock/CRAN (not GenomicMx-capable). Never block attach.
