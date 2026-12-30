@@ -672,3 +672,773 @@ umx_standardize.MxModelSimplex <- xmu_standardize_Simplex
 # }
 #' # @export
 # umx_standardize.MxModelSimplex <- xmu_standardize_Simplex
+
+# ==============================================================================
+# Longitudinal quasi-simplex and STARTS models (single-group, RAM-based)
+# ==============================================================================
+
+#' Normalise selDVs into a named list of wave-ordered domains
+#'
+#' @param selDVs Either a character vector of indicator names (single domain,
+#'   wave order = vector order) or a named list of character vectors
+#'   (multi-domain; names are domain names, waves in vector order).
+#' @return A named list of character vectors, one per domain.
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_simplexQ_domains <- function(selDVs) {
+	if (is.character(selDVs)) {
+		if (length(selDVs) == 0L) stop("umxSimplexQ/umxSTARTS: selDVs is empty.")
+		return(list(D1 = selDVs))
+	}
+	if (is.list(selDVs)) {
+		if (length(selDVs) == 0L) stop("umxSimplexQ/umxSTARTS: selDVs is empty.")
+		domainNames = names(selDVs)
+		if (is.null(domainNames)) domainNames = paste0("D", seq_along(selDVs))
+		out = list()
+		for (i in seq_along(selDVs)) {
+			if (!is.character(selDVs[[i]]) || length(selDVs[[i]]) == 0L) {
+				stop("umxSimplexQ/umxSTARTS: selDVs domain ", i, " must be a non-empty character vector of indicator names.")
+			}
+			out[[domainNames[i]]] = selDVs[[i]]
+		}
+		return(out)
+	}
+	stop("umxSimplexQ/umxSTARTS: selDVs must be a character vector or a named list of character vectors.")
+}
+
+
+#' Validate longitudinal simplex inputs
+#'
+#' @param selDVsList Named list of wave-ordered indicator vectors (output of
+#'   `xmu_simplexQ_domains()`).
+#' @param data Data frame holding the indicators.
+#' @param traits Logical: `TRUE` for STARTS (minimum 4 waves/domain),
+#'   `FALSE` for quasi-simplex (minimum 3 waves/domain).
+#' @param g Logical: whether a general factor was requested.
+#' @return Invisibly returns `TRUE`; stops with an informative message otherwise.
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_simplexQ_check <- function(selDVsList, data, traits = FALSE, g = FALSE) {
+	if (!is.data.frame(data)) {
+		stop("umxSimplexQ/umxSTARTS: data must be a data.frame of raw scores (covariance input is not supported in v1).")
+	}
+	allVars = unlist(selDVsList, use.names = FALSE)
+	if (anyDuplicated(allVars)) {
+		stop("umxSimplexQ/umxSTARTS: indicator names must be unique across domains: ",
+			paste(allVars[anyDuplicated(allVars)], collapse = ", "))
+	}
+	umx_check_names(allVars, data = data, die = TRUE)
+	for (vName in allVars) {
+		if (!is.numeric(data[[vName]]) || is.factor(data[[vName]])) {
+			stop("umxSimplexQ/umxSTARTS: column '", vName, "' must be numeric. ",
+				"Ordinal/factor indicators are not supported in v1.")
+		}
+	}
+	minWaves = if (traits) 4L else 3L
+	for (dName in names(selDVsList)) {
+		nWave = length(selDVsList[[dName]])
+		if (nWave < minWaves) {
+			stop("umxSimplexQ/umxSTARTS: domain '", dName, "' has ", nWave,
+				" wave(s); ", if (traits) "STARTS" else "quasi-simplex",
+				" needs at least ", minWaves, " waves per domain.")
+		}
+	}
+	if (g && length(selDVsList) < 2L) {
+		stop("umxSimplexQ/umxSTARTS: g = TRUE needs at least 2 domains (with one domain g is indistinguishable from a trait).")
+	}
+	invisible(TRUE)
+}
+
+
+#' Build RAM paths for a longitudinal quasi-simplex / STARTS model
+#'
+#' @description
+#' Internal builder shared by [umxSimplexQ()] and [umxSTARTS()]. Returns the
+#' `umxPath` list and a `spec` list recording every modelling choice made, so
+#' fitting, summarising, plotting, and [umxSTARTSDropTraits()] all read from
+#' one source of truth.
+#'
+#' @param selDVsList Named list of wave-ordered indicator vectors.
+#' @param data Data frame used only for start values (observed variances).
+#' @param g Logical: add a time-invariant general factor `g` (variance 1,
+#'   free loading per indicator).
+#' @param traits Logical: add a permanent trait per domain in `traitDomains`.
+#' @param traitDomains Character vector of domain names receiving a trait
+#'   (ignored when `traits = FALSE`).
+#' @param error Occasion-error specification: `"constant"` (one error
+#'   variance per domain) or `"wiley"` (Wiley-Wiley boundary equalities).
+#' @param traitLoading `"equal"` (one free loading per trait domain, shared
+#'   across waves, trait variance 1) or `"fixed"` (loadings fixed at 1,
+#'   trait variance free).
+#' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths.
+#' @param traitLbound Lower bound for trait loadings in `"equal"` mode.
+#' @return A list with elements `paths` (list of `umxPath` objects) and
+#'   `spec` (modelling choices, stored on the fitted model's `spec` slot).
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
+		traitDomains = character(0), error = c("constant", "wiley"),
+		traitLoading = c("equal", "fixed"), arLbound = 0, arUbound = 0.999, traitLbound = 0) {
+	error = match.arg(error)
+	traitLoading = match.arg(traitLoading)
+	xmu_simplexQ_check(selDVsList = selDVsList, data = data, traits = traits, g = g)
+	if (traits) {
+		if (length(traitDomains) == 0L) traitDomains = names(selDVsList)
+		unknownDomains = setdiff(traitDomains, names(selDVsList))
+		if (length(unknownDomains) > 0L) {
+			stop("umxSTARTS: traitDomains not in selDVs domains: ", paste(unknownDomains, collapse = ", "))
+		}
+	} else {
+		traitDomains = character(0)
+	}
+	if (error == "wiley") {
+		for (dName in names(selDVsList)) {
+			if (length(selDVsList[[dName]]) == 3L) {
+				message("umxSimplexQ/umxSTARTS: Wiley errors with 3 waves collapse to the constant-error model (domain '", dName, "').")
+			}
+		}
+	}
+	paths = list()
+	var1Latents = character(0)
+	if (g) var1Latents = c(var1Latents, "g")
+	for (dName in names(selDVsList)) {
+		indicators = selDVsList[[dName]]
+		nWave = length(indicators)
+		stateVars = paste0("s_", indicators)
+		obsVars = vapply(indicators, function(v) stats::var(data[[v]], na.rm = TRUE), numeric(1L))
+		obsVars[!is.finite(obsVars) | obsVars <= 0] = 1
+		meanVar = mean(obsVars)
+		stateStart = 0.3 * meanVar
+		errorStart = 0.1 * meanVar
+		# Latent states: s_t -> y_t fixed at 1
+		paths[[length(paths) + 1L]] = umxPath(stateVars, to = indicators, fixedAt = 1)
+		# Lag-1 AR(1) state paths
+		if (nWave >= 2L) {
+			for (t in 2:nWave) {
+				paths[[length(paths) + 1L]] = umxPath(stateVars[t - 1L], to = stateVars[t],
+					values = 0.7, labels = paste0("ar_", dName, t), lbound = arLbound, ubound = arUbound)
+			}
+		}
+		# State (initial + innovation) variances
+		paths[[length(paths) + 1L]] = umxPath(var = stateVars, values = stateStart, lbound = 0.001)
+		# Occasion errors
+		if (error == "constant") {
+			paths[[length(paths) + 1L]] = umxPath(var = indicators, values = errorStart,
+				labels = paste0("err_", dName), lbound = 0.001)
+		} else {
+			errLabels = character(nWave)
+			errLabels[1L] = paste0("err_", dName, "_a")
+			errLabels[2L] = errLabels[1L]
+			if (nWave > 3L) {
+				for (t in 3:(nWave - 1L)) errLabels[t] = paste0("err_", dName, "_", t)
+				errLabels[nWave] = errLabels[nWave - 1L]
+			}
+			if (nWave == 3L) errLabels[3L] = errLabels[1L]
+			paths[[length(paths) + 1L]] = umxPath(var = indicators, values = errorStart,
+				labels = errLabels, lbound = 0.001)
+		}
+		# General factor loadings (free per indicator, variance 1 below)
+		if (g) {
+			paths[[length(paths) + 1L]] = umxPath("g", to = indicators,
+				values = 0.6 * sqrt(obsVars))
+		}
+		# Permanent domain trait (STARTS)
+		if (dName %in% traitDomains) {
+			traitName = paste0("trait_", dName)
+			var1Latents = c(var1Latents, traitName)
+			if (traitLoading == "equal") {
+				paths[[length(paths) + 1L]] = umxPath(traitName, to = indicators,
+					values = 0.2 * sqrt(meanVar), labels = paste0("lam_", traitName),
+					lbound = traitLbound)
+			} else {
+				paths[[length(paths) + 1L]] = umxPath(traitName, to = indicators, fixedAt = 1)
+				paths[[length(paths) + 1L]] = umxPath(var = traitName, values = 0.09 * meanVar)
+				var1Latents = setdiff(var1Latents, traitName)
+			}
+		}
+	}
+	if (length(var1Latents) > 0L) {
+		paths[[length(paths) + 1L]] = umxPath(v1m0 = var1Latents)
+	}
+	allIndicators = unlist(selDVsList, use.names = FALSE)
+	allStates = paste0("s_", allIndicators)
+	paths[[length(paths) + 1L]] = umxPath(means = allStates, fixedAt = 0)
+	paths[[length(paths) + 1L]] = umxPath(means = allIndicators)
+	spec = list(selDVs = selDVsList, g = g, traits = traits, traitDomains = traitDomains,
+		error = error, traitLoading = traitLoading,
+		arLbound = arLbound, arUbound = arUbound, traitLbound = traitLbound)
+	list(paths = paths, spec = spec)
+}
+
+
+#' Longitudinal quasi-simplex model with measurement-error separation
+#'
+#' @description
+#' Fits a single- or multi-domain quasi-simplex model: each observed score is
+#' a latent state plus occasion-specific measurement error, and the latent
+#' state follows a lag-1 autoregressive process,
+#'
+#' \deqn{y_{d,t} = s_{d,t} + e_{d,t}}
+#' \deqn{s_{d,t} = \beta_{d,t} s_{d,t-1} + \zeta_{d,t}}
+#'
+#' Separating `s` from `e` disattenuates the lag-1 paths: the reported
+#' `\eqn{\beta}` values (`umxSummary`) are standardized with respect to latent
+#' state variances, so they are not shrunk by measurement error the way raw
+#' observed-score autoregressions are. An optional time-invariant general
+#' factor `g` can be added across domains.
+#'
+#' @details
+#' **Identification.** The loading `s -> y` is fixed at 1 at every wave. The
+#' first state variance and each innovation variance are free (bounded below
+#' at 0.001). Occasion errors are either constant within a domain
+#' (`error = "constant"`, one variance per domain) or Wiley-Wiley
+#' boundary-constrained (`error = "wiley"`: first two and last two waves
+#' share an error variance, interior waves free). With 3 waves the Wiley
+#' form collapses to the constant form (a message says so). Latent means are
+#' fixed at 0 and observed means are free. `g`, when requested, has variance
+#' 1 and a free loading per indicator, and is orthogonal to all states.
+#'
+#' **Data.** Raw `data.frame` scores only (full-information ML through
+#' `umxRAM`). Columns named in `selDVs` need not be standardized.
+#'
+#' @param name The name of the model (defaults to `"simplexQ"`).
+#' @param selDVs Indicator columns in `data`, wave-ordered within domain:
+#'   either a character vector (single domain) or a named list of character
+#'   vectors (multi-domain, list names are domain names). Domains may have
+#'   different numbers of waves (minimum 3).
+#' @param data Raw `data.frame` holding the indicators.
+#' @param g Logical: add a time-invariant general factor across domains
+#'   (default `FALSE`; needs at least 2 domains).
+#' @param error Occasion-error specification: `"constant"` (default) or
+#'   `"wiley"` (Wiley-Wiley boundary equalities).
+#' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths
+#'   (defaults 0 and 0.999).
+#' @param autoRun Whether to run the model (default from
+#'   `getOption("umx_auto_run")`).
+#' @param tryHard Fitting method passed to OpenMx: `"no"` uses `mxRun`,
+#'   `"yes"` uses `mxTryHard`, plus `"ordinal"`, `"search"`, `"auto"`.
+#' @param optimizer Optionally set the optimizer for the run (default `NULL`).
+#' @return A fitted `MxModelSimplexQ` model.
+#' @export
+#' @family Longitudinal Simplex Functions
+#' @seealso - [umxSTARTS()] for the same model with permanent traits,
+#'   [umxSimplex()] for the twin simplex, [umxCLPM()] for bivariate
+#'   cross-lagged panel models.
+#' @references
+#' * Wiley, D. E., & Wiley, M. G. (1970). The PSA causal model: A method for
+#'   data analysis with multiple variables. In E. F. Borgatta & G. W. Bohrnstedt
+#'   (Eds.), *Sociological Methodology* (pp. 103-133).
+#' * Joreskog, K. G. (1970). Estimation and testing of simplex models.
+#'   *British Journal of Mathematical and Statistical Psychology*, *23*(2),
+#'   121-145.
+#' @examples
+#' \dontrun{
+#' # Simulate a 4-wave quasi-simplex and fit it
+#' set.seed(42)
+#' n = 2000
+#' s1 = rnorm(n, sd = sqrt(0.5))
+#' s2 = 0.8 * s1 + rnorm(n, sd = sqrt(0.3))
+#' s3 = 0.7 * s2 + rnorm(n, sd = sqrt(0.3))
+#' s4 = 0.9 * s3 + rnorm(n, sd = sqrt(0.3))
+#' df = data.frame(y1 = s1 + rnorm(n, sd = sqrt(0.2)), y2 = s2 + rnorm(n, sd = sqrt(0.2)),
+#'                 y3 = s3 + rnorm(n, sd = sqrt(0.2)), y4 = s4 + rnorm(n, sd = sqrt(0.2)))
+#' m1 = umxSimplexQ(selDVs = paste0("y", 1:4), data = df)
+#' umxSummary(m1)
+#' }
+umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
+		error = c("constant", "wiley"), arLbound = 0, arUbound = 0.999,
+		autoRun = getOption("umx_auto_run"),
+		tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
+	error = match.arg(error)
+	tryHard = match.arg(tryHard)
+	selDVsList = xmu_simplexQ_domains(selDVs)
+	built = xmu_make_simplexQ_paths(selDVsList = selDVsList, data = data, g = g,
+		traits = FALSE, traitDomains = character(0), error = error,
+		traitLoading = "equal", arLbound = arLbound, arUbound = arUbound, traitLbound = 0)
+	selVars = unlist(selDVsList, use.names = FALSE)
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
+	if (!is.null(optimizer)) umx_set_optimizer(optimizer, silent = TRUE)
+	model = umxRAM(name, built$paths, data = data[, selVars, drop = FALSE], autoRun = FALSE)
+	model = xmu_simplexQ_as(model, "MxModelSimplexQ")
+	model@spec = built$spec
+	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard)
+	return(model)
+}
+
+
+#' Stable trait, autoregressive trait, and state (STARTS) model
+#'
+#' @description
+#' Fits a longitudinal STARTS model: each observed score decomposes into a
+#' permanent domain trait, a decaying lag-1 autoregressive state, and
+#' occasion-specific error,
+#'
+#' \deqn{y_{d,t} = \lambda_{\tau,d} \tau_d + s_{d,t} + e_{d,t}}
+#' \deqn{s_{d,t} = \beta_{d,t} s_{d,t-1} + \zeta_{d,t}}
+#'
+#' plus an optional time-invariant general factor `g` across domains,
+#' \deqn{y_{d,t} = \lambda_{g,d,t} g + \lambda_{\tau,d} \tau_d + s_{d,t} + e_{d,t}}.
+#' The quasi-simplex of [umxSimplexQ()] is the nested special case with all
+#' trait loadings fixed at 0; [umxSTARTSDropTraits()] refits it for the
+#' likelihood-ratio comparison.
+#'
+#' @details
+#' **Identification.** Trait loadings are equal across waves within a domain
+#' with trait variance 1 (`traitLoading = "equal"`, the prototype scaling),
+#' or fixed at 1 with free trait variance (`traitLoading = "fixed"`, the
+#' classic Kenny-Zautra scaling). Traits, `g`, and states are mutually
+#' orthogonal. State and error identification follows [umxSimplexQ()]:
+#' `s -> y` loadings fixed at 1, free state/innovation variances, constant
+#' or Wiley-Wiley occasion errors, latent means 0, observed means free.
+#' At least 4 waves per domain are required.
+#'
+#' @param name The name of the model (defaults to `"STARTS"`).
+#' @param selDVs Indicator columns in `data`, wave-ordered within domain:
+#'   either a character vector (single domain) or a named list of character
+#'   vectors (multi-domain, list names are domain names). Domains may have
+#'   different numbers of waves (minimum 4).
+#' @param data Raw `data.frame` holding the indicators.
+#' @param g Logical: add a time-invariant general factor across domains
+#'   (default `FALSE`; needs at least 2 domains).
+#' @param error Occasion-error specification: `"constant"` (default) or
+#'   `"wiley"` (Wiley-Wiley boundary equalities).
+#' @param traitLoading `"equal"` (default: one free loading per trait domain,
+#'   shared across waves, trait variance 1) or `"fixed"` (loadings fixed
+#'   at 1, trait variance free).
+#' @param traitDomains Character vector naming the domains that receive a
+#'   permanent trait (default `NULL`: all domains).
+#' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths
+#'   (defaults 0 and 0.999).
+#' @param traitLbound Lower bound for trait loadings in `"equal"` mode
+#'   (default 0).
+#' @param autoRun Whether to run the model (default from
+#'   `getOption("umx_auto_run")`).
+#' @param tryHard Fitting method passed to OpenMx: `"no"` uses `mxRun`,
+#'   `"yes"` uses `mxTryHard`, plus `"ordinal"`, `"search"`, `"auto"`.
+#' @param optimizer Optionally set the optimizer for the run (default `NULL`).
+#' @return A fitted `MxModelSTARTS` model.
+#' @export
+#' @family Longitudinal Simplex Functions
+#' @seealso - [umxSimplexQ()] for the nested quasi-simplex without traits,
+#'   [umxSTARTSDropTraits()] to refit it, [umxCLPM()] for bivariate
+#'   cross-lagged panel models including the older STARTS1995 form.
+#' @references
+#' * Kenny, D. A., & Zautra, A. (1995). The trait-state-error model for
+#'   multiwave data. *Journal of Consulting and Clinical Psychology*, *63*,
+#'   52-59. \doi{10.1037/0022-006X.63.1.52}
+#' @examples
+#' \dontrun{
+#' set.seed(42)
+#' n = 2000
+#' trait = rnorm(n, sd = 0.5)
+#' s1 = rnorm(n, sd = sqrt(0.4))
+#' s2 = 0.7 * s1 + rnorm(n, sd = sqrt(0.3))
+#' s3 = 0.7 * s2 + rnorm(n, sd = sqrt(0.3))
+#' s4 = 0.7 * s3 + rnorm(n, sd = sqrt(0.3))
+#' df = data.frame(y1 = trait + s1 + rnorm(n, sd = sqrt(0.2)),
+#'                 y2 = trait + s2 + rnorm(n, sd = sqrt(0.2)),
+#'                 y3 = trait + s3 + rnorm(n, sd = sqrt(0.2)),
+#'                 y4 = trait + s4 + rnorm(n, sd = sqrt(0.2)))
+#' m1 = umxSTARTS(selDVs = paste0("y", 1:4), data = df)
+#' umxSummary(m1)
+#' umxCompare(m1, umxSTARTSDropTraits(m1))
+#' }
+umxSTARTS <- function(name = "STARTS", selDVs, data, g = FALSE,
+		error = c("constant", "wiley"), traitLoading = c("equal", "fixed"),
+		traitDomains = NULL, arLbound = 0, arUbound = 0.999, traitLbound = 0,
+		autoRun = getOption("umx_auto_run"),
+		tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
+	error = match.arg(error)
+	traitLoading = match.arg(traitLoading)
+	tryHard = match.arg(tryHard)
+	selDVsList = xmu_simplexQ_domains(selDVs)
+	if (is.null(traitDomains)) traitDomains = names(selDVsList)
+	built = xmu_make_simplexQ_paths(selDVsList = selDVsList, data = data, g = g,
+		traits = TRUE, traitDomains = traitDomains, error = error,
+		traitLoading = traitLoading, arLbound = arLbound, arUbound = arUbound,
+		traitLbound = traitLbound)
+	selVars = unlist(selDVsList, use.names = FALSE)
+	oldOptimizer = umx_set_optimizer(silent = TRUE)
+	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
+	if (!is.null(optimizer)) umx_set_optimizer(optimizer, silent = TRUE)
+	model = umxRAM(name, built$paths, data = data[, selVars, drop = FALSE], autoRun = FALSE)
+	model = xmu_simplexQ_as(model, "MxModelSTARTS")
+	model@spec = built$spec
+	model = xmu_safe_run_summary(model, autoRun = autoRun, tryHard = tryHard)
+	return(model)
+}
+
+
+#' Drop STARTS traits: refit the nested quasi-simplex
+#'
+#' @description
+#' Given a fitted [umxSTARTS()] model, refits the same longitudinal model
+#' with all permanent-trait loadings removed (the quasi-simplex special
+#' case). The two models are nested with degrees of freedom equal to the
+#' number of trait domains, so `umxCompare(mSTARTS, umxSTARTSDropTraits(mSTARTS))`
+#' is the classic STARTS likelihood-ratio test of whether permanent traits
+#' are needed at all, with AIC/BIC alongside.
+#'
+#' @details
+#' The refit reuses the specification recorded on the STARTS model at build
+#' time (domains and waves, `g`, error specification, trait-loading mode is
+#' dropped with the traits, and all bounds), and the data stored in the
+#' fitted model. Supply `data` to refit on a different `data.frame` with the
+#' same indicator columns.
+#'
+#' @param model A fitted (or built) `MxModelSTARTS` model from [umxSTARTS()].
+#' @param data Optional raw `data.frame` to refit on; defaults to the data
+#'   stored in `model`.
+#' @param autoRun Whether to run the refit model (default from
+#'   `getOption("umx_auto_run")`).
+#' @param tryHard Fitting method passed to OpenMx: `"no"` uses `mxRun`,
+#'   `"yes"` uses `mxTryHard`, plus `"ordinal"`, `"search"`, `"auto"`.
+#' @return A fitted `MxModelSimplexQ` model with all traits dropped.
+#' @export
+#' @family Longitudinal Simplex Functions
+#' @seealso - [umxSTARTS()], [umxSimplexQ()], `umxCompare()`.
+#' @examples
+#' \dontrun{
+#' # m1 = umxSTARTS(selDVs = ..., data = ...)
+#' # umxCompare(m1, umxSTARTSDropTraits(m1))
+#' }
+umxSTARTSDropTraits <- function(model, data = NULL,
+		autoRun = getOption("umx_auto_run"),
+		tryHard = c("no", "yes", "ordinal", "search", "auto")) {
+	tryHard = match.arg(tryHard)
+	if (!inherits(model, "MxModelSTARTS")) {
+		stop("umxSTARTSDropTraits: model must be an MxModelSTARTS from umxSTARTS(), you gave me a ", class(model)[1])
+	}
+	spec = model@spec
+	if (is.null(spec) || length(spec) == 0L) {
+		stop("umxSTARTSDropTraits: this model's spec slot is empty; rebuild it with umxSTARTS() so the specification can be recovered.")
+	}
+	if (is.null(data)) {
+		data = model@data@observed
+	}
+	if (is.null(data)) {
+		stop("umxSTARTSDropTraits: no data stored in the model; supply data = <data.frame>.")
+	}
+	data = as.data.frame(data)
+	built = xmu_make_simplexQ_paths(selDVsList = spec$selDVs, data = data, g = spec$g,
+		traits = FALSE, traitDomains = character(0), error = spec$error,
+		traitLoading = "equal", arLbound = spec$arLbound, arUbound = spec$arUbound,
+		traitLbound = 0)
+	selVars = unlist(spec$selDVs, use.names = FALSE)
+	qsModel = umxRAM(paste0(model@name, "_QS"), built$paths,
+		data = data[, selVars, drop = FALSE], autoRun = FALSE)
+	qsModel = xmu_simplexQ_as(qsModel, "MxModelSimplexQ")
+	qsModel@spec = built$spec
+	qsModel = xmu_safe_run_summary(qsModel, autoRun = autoRun, tryHard = tryHard)
+	return(qsModel)
+}
+
+
+#' Extract AR paths and variance decomposition from a simplexQ/STARTS model
+#'
+#' @description
+#' Internal extractor shared by the `umxSummary` methods and the variance
+#' decomposition plot. Standardised paths come from
+#' `OpenMx::mxStandardizeRAMpaths()`; shares are squared standardised
+#' loadings for latent components and the standardised residual share for
+#' occasion error, so orthogonal components sum to 100% per indicator.
+#'
+#' @param model A fitted `MxModelSimplexQ` or `MxModelSTARTS` model.
+#' @return A list with `arPaths` (one row per lag: `domain`, `from`, `to`,
+#'   `beta` disattenuated, `se`, `rawBeta`) and `decomposition` (one row per
+#'   indicator: `domain`, `indicator`, `wave`, loadings and percent shares).
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_simplex_decomposition <- function(model) {
+	if (!inherits(model, "MxModelSimplexQ")) {
+		stop("xmu_simplex_decomposition: model must be an MxModelSimplexQ or MxModelSTARTS, you gave me a ", class(model)[1])
+	}
+	spec = model@spec
+	if (is.null(spec) || length(spec) == 0L) {
+		stop("xmu_simplex_decomposition: this model's spec slot is empty; build it with umxSimplexQ()/umxSTARTS() first.")
+	}
+	stdPaths = tryCatch(OpenMx::mxStandardizeRAMpaths(model, SE = TRUE),
+		error = function(e) OpenMx::mxStandardizeRAMpaths(model, SE = FALSE))
+	getStd = function(mat, rowName, colName, what = "Std.Value") {
+		sel = stdPaths$matrix == mat & stdPaths$row == rowName & stdPaths$col == colName
+		if (!any(sel)) return(NA_real_)
+		as.numeric(stdPaths[[what]][sel][1L])
+	}
+	arRows = list()
+	decompRows = list()
+	rowIdx = 0L
+	for (dName in names(spec$selDVs)) {
+		indicators = spec$selDVs[[dName]]
+		traitName = paste0("trait_", dName)
+		hasTrait = dName %in% spec$traitDomains
+		for (t in seq_along(indicators)) {
+			vName = indicators[t]
+			stateName = paste0("s_", vName)
+			gLoad = if (spec$g) getStd("A", vName, "g") else 0
+			if (is.na(gLoad)) gLoad = 0
+			traitLoad = if (hasTrait) getStd("A", vName, traitName) else 0
+			if (is.na(traitLoad)) traitLoad = 0
+			stateLoad = getStd("A", vName, stateName)
+			if (is.na(stateLoad)) stateLoad = 0
+			errorShare = getStd("S", vName, vName)
+			if (is.na(errorShare)) errorShare = 0
+			rowIdx = rowIdx + 1L
+			decompRows[[rowIdx]] = data.frame(domain = dName, indicator = vName, wave = t,
+				g_Load = gLoad, trait_Load = traitLoad, state_Load = stateLoad,
+				pct_g = 100 * gLoad^2, pct_trait = 100 * traitLoad^2,
+				pct_ar = 100 * stateLoad^2, pct_error = 100 * errorShare,
+				stringsAsFactors = FALSE)
+			if (t >= 2L) {
+				prevState = paste0("s_", indicators[t - 1L])
+				betaStd = getStd("A", stateName, prevState)
+				betaSE = getStd("A", stateName, prevState, what = "Std.SE")
+				rawBeta = tryCatch(as.numeric(model$A$values[stateName, prevState]),
+					error = function(e) NA_real_)
+				arRows[[length(arRows) + 1L]] = data.frame(domain = dName,
+					from = indicators[t - 1L], to = vName,
+					beta = betaStd, se = betaSE, rawBeta = rawBeta,
+					stringsAsFactors = FALSE)
+			}
+		}
+	}
+	decomposition = do.call(rbind, decompRows)
+	arPaths = if (length(arRows) > 0L) do.call(rbind, arRows) else
+		data.frame(domain = character(0), from = character(0), to = character(0),
+			beta = numeric(0), se = numeric(0), rawBeta = numeric(0), stringsAsFactors = FALSE)
+	list(arPaths = arPaths, decomposition = decomposition)
+}
+
+
+#' Report a fitted quasi-simplex / STARTS model
+#'
+#' @description
+#' Shared reporter behind `umxSummary.MxModelSimplexQ` and
+#' `umxSummary.MxModelSTARTS`: fit table, disattenuated lag-1 AR paths with
+#' standard errors, and the per-wave variance decomposition (stable `g`,
+#' permanent trait, AR state, occasion error shares).
+#'
+#' @param model A fitted `MxModelSimplexQ` or `MxModelSTARTS` model.
+#' @param digits Number of decimal digits for tables (default 2).
+#' @param file Optional decomposition-plot file path (default `NA`: no plot).
+#' @param comparison Optional model to compare with `umxCompare` reporting.
+#' @param std Logical: show disattenuated (standardized) AR paths with SEs
+#'   (default `TRUE`); `FALSE` shows raw AR paths. Decomposition shares are
+#'   standardized by definition in both cases.
+#' @param ... Unused, for generic compatibility.
+#' @return Invisibly returns `model`.
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_simplex_summary <- function(model, digits = 2, file = NA, comparison = NULL, std = TRUE, ...) {
+	umx_has_been_run(model, stop = TRUE)
+	xmu_show_fit_or_comparison(model, comparison = comparison, digits = digits)
+	spec = model@spec
+	ext = xmu_simplex_decomposition(model)
+	arTab = ext$arPaths
+	if (std) {
+		arShow = data.frame(Domain = arTab$domain, From = arTab$from, To = arTab$to,
+			beta = round(arTab$beta, digits), SE = round(arTab$se, digits),
+			stringsAsFactors = FALSE)
+		arCaption = "Table: Disattenuated lag-1 AR paths (standardized)"
+	} else {
+		arShow = data.frame(Domain = arTab$domain, From = arTab$from, To = arTab$to,
+			beta = round(arTab$rawBeta, digits), SE = NA_real_,
+			stringsAsFactors = FALSE)
+		arCaption = "Table: Raw lag-1 AR paths"
+	}
+	umx_print(arShow, digits = digits, zero.print = ".")
+	message(arCaption)
+	decomp = ext$decomposition
+	decompShow = data.frame(Domain = decomp$domain, Indicator = decomp$indicator,
+		Wave = decomp$wave, stringsAsFactors = FALSE, check.names = FALSE)
+	if (spec$g) decompShow[["% g"]] = round(decomp$pct_g, digits)
+	if (inherits(model, "MxModelSTARTS")) decompShow[["% trait"]] = round(decomp$pct_trait, digits)
+	decompShow[["% AR state"]] = round(decomp$pct_ar, digits)
+	decompShow[["% occasion error"]] = round(decomp$pct_error, digits)
+	umx_print(decompShow, digits = digits, zero.print = ".")
+	message("Table: Variance decomposition (%)")
+	if (!is.na(file)) {
+		ggplot2::ggsave(file, plot = xmu_plot_variance_decomposition(model))
+	}
+	return(invisible(model))
+}
+
+
+#' Variance decomposition plot for quasi-simplex / STARTS models
+#'
+#' @description
+#' Internal builder behind `plot.MxModelSimplexQ` and
+#' `plot.MxModelSTARTS`. Returns a stacked-bar `ggplot2` object (built
+#' incrementally, never printed) showing each indicator's variance split
+#' across waves, faceted by domain.
+#'
+#' @param model A fitted `MxModelSimplexQ` or `MxModelSTARTS` model.
+#' @param digits Ignored (kept for method symmetry).
+#' @return A `ggplot2` object.
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_plot_variance_decomposition <- function(model, digits = 1) {
+	spec = model@spec
+	ext = xmu_simplex_decomposition(model)
+	decomp = ext$decomposition
+	barDF = data.frame(domain = decomp$domain, wave = decomp$wave,
+		component = "AR state", pct = decomp$pct_ar, stringsAsFactors = FALSE)
+	barRows = list(barDF)
+	barRows[[length(barRows) + 1L]] = data.frame(domain = decomp$domain, wave = decomp$wave,
+		component = "occasion error", pct = decomp$pct_error, stringsAsFactors = FALSE)
+	if (spec$g) {
+		barRows[[length(barRows) + 1L]] = data.frame(domain = decomp$domain, wave = decomp$wave,
+			component = "g", pct = decomp$pct_g, stringsAsFactors = FALSE)
+	}
+	if (inherits(model, "MxModelSTARTS")) {
+		barRows[[length(barRows) + 1L]] = data.frame(domain = decomp$domain, wave = decomp$wave,
+			component = "trait", pct = decomp$pct_trait, stringsAsFactors = FALSE)
+	}
+	barDF = do.call(rbind, barRows)
+	barDF$domain = factor(barDF$domain, levels = names(spec$selDVs))
+	componentLevels = c("occasion error", "AR state", "trait", "g")
+	barDF$component = factor(barDF$component, levels = intersect(componentLevels, unique(barDF$component)))
+	componentColors = c(g = "#1F618D", trait = "#8E44AD", "AR state" = "#E67E22",
+		"occasion error" = "#BDC3C7")
+	maxWave = max(barDF$wave)
+	p = ggplot2::ggplot(barDF, ggplot2::aes(x = wave, y = pct, fill = component))
+	p = p + ggplot2::geom_col(width = 0.72, color = "white", linewidth = 0.25)
+	p = p + ggplot2::facet_wrap(~ domain)
+	p = p + ggplot2::scale_x_continuous(breaks = seq_len(maxWave), labels = seq_len(maxWave))
+	p = p + ggplot2::scale_y_continuous(limits = c(0, 102), breaks = seq(0, 100, by = 25))
+	p = p + ggplot2::scale_fill_manual(values = componentColors[levels(barDF$component)])
+	p = p + ggplot2::labs(title = "Variance decomposition", x = "Wave",
+		y = "Percentage of variance (%)", fill = NULL)
+	p = p + ggplot2::theme_minimal(base_size = 11)
+	p = p + ggplot2::theme(legend.position = "bottom",
+		axis.text.x = ggplot2::element_text(angle = 35, hjust = 1),
+		panel.grid.minor = ggplot2::element_blank())
+	return(p)
+}
+
+
+#' Summarize a quasi-simplex model
+#'
+#' @description
+#' Reports fit, disattenuated lag-1 AR paths, and the per-wave variance
+#' decomposition (`% AR state` vs `% occasion error`, plus `% g` when a
+#' general factor was fitted) for a model from [umxSimplexQ()].
+#'
+#' @param model A fitted `MxModelSimplexQ` model.
+#' @param digits Number of decimal digits (default 2).
+#' @param file Optional decomposition-plot file path (default `NA`).
+#' @param comparison Optional model for fit comparison reporting.
+#' @param std Logical: standardized (disattenuated) AR paths (default `TRUE`).
+#' @param ... Unused.
+#' @return Invisibly returns `model`.
+#' @family Longitudinal Simplex Functions
+#' @seealso - [umxSimplexQ()], [umxSummary.MxModelSTARTS()]
+#' @examples
+#' \dontrun{
+#' # m1 = umxSimplexQ(selDVs = ..., data = ...)
+#' # umxSummary(m1)
+#' }
+#' @exportS3Method umxSummary MxModelSimplexQ
+umxSummary.MxModelSimplexQ <- function(model, digits = 2, file = NA, comparison = NULL, std = TRUE, ...) {
+	xmu_simplex_summary(model = model, digits = digits, file = file,
+		comparison = comparison, std = std, ...)
+}
+
+
+#' Summarize a STARTS model
+#'
+#' @description
+#' Reports fit, disattenuated lag-1 AR paths, and the per-wave four-way
+#' variance decomposition (`% g` when fitted, `% trait`, `% AR state`,
+#' `% occasion error`) for a model from [umxSTARTS()].
+#'
+#' @param model A fitted `MxModelSTARTS` model.
+#' @param digits Number of decimal digits (default 2).
+#' @param file Optional decomposition-plot file path (default `NA`).
+#' @param comparison Optional model for fit comparison reporting.
+#' @param std Logical: standardized (disattenuated) AR paths (default `TRUE`).
+#' @param ... Unused.
+#' @return Invisibly returns `model`.
+#' @family Longitudinal Simplex Functions
+#' @seealso - [umxSTARTS()], [umxSummary.MxModelSimplexQ()]
+#' @examples
+#' \dontrun{
+#' # m1 = umxSTARTS(selDVs = ..., data = ...)
+#' # umxSummary(m1)
+#' }
+#' @exportS3Method umxSummary MxModelSTARTS
+umxSummary.MxModelSTARTS <- function(model, digits = 2, file = NA, comparison = NULL, std = TRUE, ...) {
+	xmu_simplex_summary(model = model, digits = digits, file = file,
+		comparison = comparison, std = std, ...)
+}
+
+
+#' Plot the variance decomposition of a quasi-simplex model
+#'
+#' @description
+#' Stacked-bar plot of each indicator's standardized variance split across
+#' waves (`% AR state` and `% occasion error`, plus `% g` when fitted),
+#' faceted by domain. Returns a `ggplot2` object.
+#'
+#' @param x A fitted `MxModelSimplexQ` model.
+#' @param digits Ignored (kept for method symmetry).
+#' @param ... Unused.
+#' @return A `ggplot2` object (not printed).
+#' @family Longitudinal Simplex Functions
+#' @seealso - [plot.MxModelSTARTS()], [umxSummary.MxModelSimplexQ()]
+#' @examples
+#' \dontrun{
+#' # m1 = umxSimplexQ(selDVs = ..., data = ...)
+#' # plot(m1)
+#' }
+#' @exportS3Method plot MxModelSimplexQ
+plot.MxModelSimplexQ <- function(x, digits = 1, ...) {
+	xmu_plot_variance_decomposition(model = x, digits = digits)
+}
+
+
+#' Plot the variance decomposition of a STARTS model
+#'
+#' @description
+#' Stacked-bar plot of each indicator's standardized variance split across
+#' waves (`% g` when fitted, `% trait`, `% AR state`, `% occasion error`),
+#' faceted by domain. Returns a `ggplot2` object.
+#'
+#' @param x A fitted `MxModelSTARTS` model.
+#' @param digits Ignored (kept for method symmetry).
+#' @param ... Unused.
+#' @return A `ggplot2` object (not printed).
+#' @family Longitudinal Simplex Functions
+#' @seealso - [plot.MxModelSimplexQ()], [umxSummary.MxModelSTARTS()]
+#' @examples
+#' \dontrun{
+#' # m1 = umxSTARTS(selDVs = ..., data = ...)
+#' # plot(m1)
+#' }
+#' @exportS3Method plot MxModelSTARTS
+plot.MxModelSTARTS <- function(x, digits = 1, ...) {
+	xmu_plot_variance_decomposition(model = x, digits = digits)
+}
+
+
+#' Coerce a RAM model to a simplexQ/STARTS model class by slot copy
+#'
+#' @description
+#' `umxRAM()` returns an `MxRAMModel`, which cannot be used with `new()` and
+#' has no coercion path to sibling `MxModel` subclasses. This helper builds a
+#' fresh object of the target class and copies every shared slot across.
+#'
+#' @param model An `MxRAMModel` (or `MxModel`) to coerce.
+#' @param className Target subclass name to construct.
+#' @return A new model of class `className` with the source model's slots.
+#' @keywords internal
+#' @family xmu internal not for end user
+xmu_simplexQ_as <- function(model, className) {
+	out = methods::new(className)
+	for (slotName in methods::slotNames(model)) {
+		if (slotName %in% methods::slotNames(out)) {
+			methods::slot(out, slotName) = methods::slot(model, slotName)
+		}
+	}
+	return(out)
+}
