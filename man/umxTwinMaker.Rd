@@ -157,6 +157,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxSummaryLGCM]{umxSummaryLGCM()}},
 \code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
 \code{\link[=umxSummarySimplex]{umxSummarySimplex()}},
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}},
+\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}}
 }
 \concept{Twin Modeling Functions}

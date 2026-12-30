@@ -2,7 +2,7 @@
 % Please edit documentation in R/umx_build_umxGxEbiv.R
 \name{umxGxEbiv}
 \alias{umxGxEbiv}
-\title{Purcell (2002) Bivariate GxE model: Suitable when twins differ on the moderator.}
+\title{Purcell (2002) Bivariate GxE model: Suitable when twins differ on the moderator}
 \usage{
 umxGxEbiv(
   name = "GxEbiv",
@@ -116,7 +116,7 @@ Bivariate GxE estimates are also sensitive to the measurement scale of the depen
 variable. When a phenotype is skewed and correlated with the moderator, mean differences
 across the moderator fall into stretched or compressed tails of the scale, which can induce
 spurious GxE moderation (in the direction of \code{sign(skew) * sign(r)}) or mask and reverse
-true effects. Even high correlation between raw and rescaled scores (\code{r > 0.97}) does not
+true effects. Even high correlation between raw and rescaled scores (r > 0.97) does not
 protect against scaling artifacts. When the DV is substantially skewed and correlated with
 the moderator, \code{umxGxEbiv} emits a diagnostic warning rather than auto-transforming the DV,
 because genuine GxE itself induces marginal non-normality and blindly normalizing can
@@ -207,6 +207,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
 \code{\link[=umxSummarySimplex]{umxSummarySimplex()}},
 \code{\link[=umxTwinMaker]{umxTwinMaker()}},
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}},
+\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}}
 }
 \concept{Twin Modeling Functions}

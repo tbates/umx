@@ -2,7 +2,7 @@
 % Please edit documentation in R/umx_build_umxGxE.R
 \name{umxGxE}
 \alias{umxGxE}
-\title{umxGxE: Implements ACE models with moderation of paths, e.g. by SES.}
+\title{umxGxE: Implements ACE models with moderation of paths, e.g. by SES}
 \usage{
 umxGxE(
   name = "G_by_E",
@@ -112,7 +112,7 @@ Continuous GxE estimates are sensitive to the measurement scale of the dependent
 When a phenotype is skewed and correlated with the moderator, mean differences across the
 moderator map onto stretched or compressed regions of the scale, which can induce spurious
 GxE moderation (in the direction of \code{sign(skew) * sign(r)}) or mask and reverse true
-moderation. High correlation between raw and rescaled scores (\code{r > 0.97}) does not protect
+moderation. High correlation between raw and rescaled scores (r > 0.97) does not protect
 against scaling artifacts. When continuous DVs are substantially skewed and correlated with
 the moderator, \code{umxGxE} emits a diagnostic warning rather than transforming the data
 automatically, because genuine GxE itself produces marginal non-normality and blindly
@@ -264,6 +264,7 @@ Other Twin Modeling Functions:
 \code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
 \code{\link[=umxSummarySimplex]{umxSummarySimplex()}},
 \code{\link[=umxTwinMaker]{umxTwinMaker()}},
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}},
+\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}}
 }
 \concept{Twin Modeling Functions}

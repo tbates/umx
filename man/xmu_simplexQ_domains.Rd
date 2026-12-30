@@ -2,9 +2,7 @@
 % Please edit documentation in R/umx_build_umxSimplex.R
 \name{xmu_simplexQ_domains}
 \alias{xmu_simplexQ_domains}
-\title{@export
-
-Normalise selDVs into a named list of wave-ordered domains}
+\title{Normalise selDVs into a named list of wave-ordered domains}
 \usage{
 xmu_simplexQ_domains(selDVs)
 }
@@ -17,8 +15,6 @@ wave order = vector order) or a named list of character vectors
 A named list of character vectors, one per domain.
 }
 \description{
-@export
-
 Normalise selDVs into a named list of wave-ordered domains
 }
 \seealso{
@@ -138,7 +134,6 @@ Other xmu internal not for end user:
 \code{\link[=xmu_standardize_LISREL]{xmu_standardize_LISREL()}},
 \code{\link[=xmu_standardize_RAM]{xmu_standardize_RAM()}},
 \code{\link[=xmu_standardize_SexLim]{xmu_standardize_SexLim()}},
-\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}},
 \code{\link[=xmu_start_value_list]{xmu_start_value_list()}},
 \code{\link[=xmu_starts]{xmu_starts()}},
 \code{\link[=xmu_summary_RAM_group_parameters]{xmu_summary_RAM_group_parameters()}},

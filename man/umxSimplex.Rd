@@ -87,7 +87,7 @@ from 1 (the default for modeling family-level effects shared fully by twins in a
 to .25 to model dominance effects.
 
 Variance components (\code{at}, \code{ct}, \code{as}, \code{cs}, \code{es} diagonals) are bounded
-below at 0 and innovation proportions (\code{ai}, \code{ci}) to \link{-1, 1}. Innovation
+below at 0 and innovation proportions (\code{ai}, \code{ci}) to \verb{[-1, 1]}. Innovation
 starts are proportions (0.5); transmitted and specific starts come from
 \code{xmu_starts()} divided by 3.
 

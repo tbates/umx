@@ -189,7 +189,8 @@ Other Twin Modeling Functions:
 \code{\link[=umxSummarySexLim]{umxSummarySexLim()}},
 \code{\link[=umxSummarySimplex]{umxSummarySimplex()}},
 \code{\link[=umxTwinMaker]{umxTwinMaker()}},
-\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}},
+\code{\link[=xmu_standardize_Simplex]{xmu_standardize_Simplex()}}
 
 Other Twin Data functions:
 \code{\link[=umx_long2wide]{umx_long2wide()}},
