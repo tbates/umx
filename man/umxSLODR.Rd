@@ -8,10 +8,6 @@ umxSLODR(
   selDVs,
   data,
   name = "SLODR",
-  DEvars = NULL,
-  doubleEntrySuffix = c("_cont", "_cens"),
-  fixCensorThresholds = c("yes", "auto", "no"),
-  censorCuts = NULL,
   lower = NULL,
   upper = NULL,
   covs = NULL,
@@ -28,17 +24,9 @@ umxSLODR(
 \arguments{
 \item{selDVs}{Character vector of base indicator names (at least 3).}
 
-\item{data}{A raw \code{data.frame} (or \code{umx_double_entry_data} from \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}).}
+\item{data}{A raw \code{data.frame} with numeric indicator columns.}
 
 \item{name}{Prefix for model names (default \code{"SLODR"}).}
-
-\item{DEvars}{Optional character vector of double-entry censored base names (passed to \code{\link[=umxNLCFA]{umxNLCFA()}}).}
-
-\item{doubleEntrySuffix}{Length-2 suffix vector (default \code{c("_cont", "_cens")}).}
-
-\item{fixCensorThresholds}{One of \code{c("yes", "auto", "no")} (passed to \code{\link[=umxNLCFA]{umxNLCFA()}}).}
-
-\item{censorCuts}{Optional named numeric vector of known censoring cuts.}
 
 \item{lower}{Optional numeric vector of direct left (floor) censoring bounds (passed to \code{\link[=umxNLCFA]{umxNLCFA()}}).}
 
@@ -84,7 +72,7 @@ Comparing \code{nlcfa_gauss} against \code{linear_gauss} reproduces the standard
 test; comparing \code{linear_shash} against \code{linear_gauss} tests latent \eqn{g}
 skewness; and comparing \code{nlcfa_shash} against \code{linear_shash} tests whether
 nonlinear differentiation persists once latent \eqn{g} skewness (and any
-floor/ceiling censoring in \code{lower}/\code{upper} or \code{DEvars}) is modeled.
+floor/ceiling censoring in \code{lower}/\code{upper}) is modeled.
 }
 \examples{
 \dontrun{
@@ -103,7 +91,7 @@ plot(res)
 }
 }
 \seealso{
-\code{\link[=umxNLCFA]{umxNLCFA()}}, \code{\link[=umxSummaryNLCFA]{umxSummaryNLCFA()}}, \code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}}, \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
+\code{\link[=umxNLCFA]{umxNLCFA()}}, \code{\link[=umxSummaryNLCFA]{umxSummaryNLCFA()}}, \code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}}
 
 Other Core Model Building Functions:
 \code{\link{umx}},

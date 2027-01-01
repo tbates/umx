@@ -7,8 +7,7 @@
 xmu_nlcfa_diagnostics(
   data,
   selDVs,
-  DEvars = character(0),
-  doubleEntrySuffix = c("_cont", "_cens"),
+  deBase = character(0),
   lower = NULL,
   upper = NULL
 )
@@ -18,9 +17,7 @@ xmu_nlcfa_diagnostics(
 
 \item{selDVs}{Character vector of base indicator names.}
 
-\item{DEvars}{Character vector of double-entry base names (possibly empty).}
-
-\item{doubleEntrySuffix}{Length-2 character vector \code{c("_cont", "_cens")}.}
+\item{deBase}{Character vector of internally double-entered base names (possibly empty; suffixes are the internal \code{c("_cont", "_cens")}).}
 
 \item{lower}{Optional numeric vector of direct left-censoring bounds (aligned to \code{selDVs}).}
 

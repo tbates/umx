@@ -22,8 +22,7 @@ unnamed length-2 numeric is interval censoring (\code{x >= a & x <= b}); named l
 optional \code{x}, either tail order) specifies simultaneous floor-and-ceiling censoring (\code{side = "both"});
 single character comparisons (e.g. \code{"<= 0"}, \code{">= 40"}) or a function are also allowed.
 Known finite bounds are stored in attribute \code{umxDoubleEntry} for optional use by \code{\link[=umxACE_DE]{umxACE_DE()}},
-\code{\link[=umxCP_DE]{umxCP_DE()}}, \code{\link[=umxIP_DE]{umxIP_DE()}}, \code{\link[=umxRAM_DE]{umxRAM_DE()}}, and \code{\link[=umxNLCFA]{umxNLCFA()}} with
-\code{fixCensorThresholds = "auto"} or \code{"yes"}.}
+\code{\link[=umxCP_DE]{umxCP_DE()}}, \code{\link[=umxIP_DE]{umxIP_DE()}}, and \code{\link[=umxRAM_DE]{umxRAM_DE()}}.}
 
 \item{doubleEntrySuffix}{Suffixes for the continuous and censored columns (default = c("_cont", "_cens")).}
 

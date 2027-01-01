@@ -7,10 +7,10 @@
 xmu_nlcfa_start_values(
   data,
   selDVs,
-  DEvars = character(0),
-  doubleEntrySuffix = c("_cont", "_cens"),
   covs = NULL,
-  anchor = 1L
+  anchor = 1L,
+  lowerVec = NULL,
+  upperVec = NULL
 )
 }
 \arguments{
@@ -18,13 +18,13 @@ xmu_nlcfa_start_values(
 
 \item{selDVs}{Base indicator names.}
 
-\item{DEvars}{Double-entry indicator base names.}
-
-\item{doubleEntrySuffix}{Suffix pair \code{c("_cont", "_cens")}.}
-
 \item{covs}{Optional covariate names.}
 
 \item{anchor}{Integer index of the sign-identifying anchor indicator.}
+
+\item{lowerVec}{Optional numeric vector of left-censoring bounds aligned to \code{selDVs} (\code{-Inf} = none); used only to clamp starting-value moments.}
+
+\item{upperVec}{Optional numeric vector of right-censoring bounds aligned to \code{selDVs} (\code{+Inf} = none); used only to clamp starting-value moments.}
 }
 \value{
 A list with \code{nu}, \code{lam1}, \code{logPsi}, \code{logPsiLow}, \code{logPsiHigh}, \code{lam1Lbound}, \code{sdy}, and \code{betaCov}.

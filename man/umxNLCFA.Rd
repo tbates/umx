@@ -8,10 +8,6 @@ umxNLCFA(
   name = "NLCFA",
   selDVs,
   data,
-  DEvars = NULL,
-  doubleEntrySuffix = c("_cont", "_cens"),
-  fixCensorThresholds = c("yes", "auto", "no"),
-  censorCuts = NULL,
   lower = NULL,
   upper = NULL,
   covs = NULL,
@@ -31,23 +27,15 @@ umxNLCFA(
 \arguments{
 \item{name}{Model name (default \code{"NLCFA"}).}
 
-\item{selDVs}{Character vector of base indicator names (at least 3). Do not include \verb{_cont} or \verb{_cens} suffixes.}
+\item{selDVs}{Character vector of base indicator names (at least 3).}
 
-\item{data}{A raw \code{data.frame} (or \code{umx_double_entry_data} from \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}).}
+\item{data}{A raw \code{data.frame} with numeric indicator columns (see Details for censoring via \code{lower}/\code{upper}).}
 
-\item{DEvars}{Optional character vector of base indicator names (subset of \code{selDVs}) modeled as double-entry censored Tobit pairs. When \code{NULL} (default) and \code{data} carries a \code{umxDoubleEntry} attribute from \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}, matching base names in \code{selDVs} are detected automatically. Pass \code{character(0)} to force uncensored continuous columns even on prepped data.}
+\item{lower}{Optional numeric vector of fixed left (floor) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{-Inf} or \code{NA} means uncensored). Supported on both engines, including the CRAN OpenMx mixture fallback.}
 
-\item{doubleEntrySuffix}{Length-2 suffix vector for continuous and censored columns (default \code{c("_cont", "_cens")}).}
+\item{upper}{Optional numeric vector of fixed right (ceiling) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{+Inf} or \code{NA} means uncensored). Supported on both engines, including the CRAN OpenMx mixture fallback.}
 
-\item{fixCensorThresholds}{One of \code{c("yes", "auto", "no")}. \code{"yes"} fixes every DE threshold from \code{censorCuts} or the \code{umxDoubleEntry} attribute; \code{"auto"} fixes finite known cuts and frees unknown cuts; \code{"no"} frees all DE thresholds.}
-
-\item{censorCuts}{Optional named numeric vector (1-sided cuts) or named list of length-1 or strictly increasing length-2 numeric vectors (two-sided floor + ceiling, e.g. \code{list(y1 = c(lower = -1, upper = 1))}) on the analysis scale (names may be base, \verb{_cont}, or \verb{_cens}).}
-
-\item{lower}{Optional numeric vector of direct left (floor) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{-Inf} or \code{NA} means uncensored). Requires native \code{mxFitFunctionNLCFA()}.}
-
-\item{upper}{Optional numeric vector of direct right (ceiling) censoring bounds (scalar, length \code{length(selDVs)}, or named by \code{selDVs}; \code{+Inf} or \code{NA} means uncensored). Requires native \code{mxFitFunctionNLCFA()}.}
-
-\item{covs}{Optional character vector of complete numeric covariates (e.g., \code{"age"}, \code{"sex"}) entering indicator means linearly. Missing values in \code{covs} are not allowed.}
+\item{covs}{Optional character vector of complete numeric covariates (e.g., \code{"age"}, \code{"sex"}) entering indicator means linearly. Missing values in \code{covs} are not allowed, and \code{covs} must not overlap \code{selDVs}.}
 
 \item{freeLam2}{Logical; if \code{TRUE} (default), estimate quadratic loadings \code{lam2}. Set \code{FALSE} for the nested linear factor model.}
 
@@ -61,7 +49,7 @@ umxNLCFA(
 
 \item{anchor}{Integer index (or name in \code{selDVs}) of the indicator whose linear loading is lower-bounded positive for sign identification (default \code{1L}).}
 
-\item{engine}{Backend estimation engine: \code{"auto"} (default; uses native C++ \code{mxFitFunctionNLCFA()} when installed and eligible, else falls back to \code{"mixture"}), \code{"nlcfa"} (require native C++ fit function), or \code{"mixture"} (force stock \code{mxExpectationMixture()}).}
+\item{engine}{Backend estimation engine: \code{"auto"} (default; native C++ \code{mxFitFunctionNLCFA()} when installed, else stock OpenMx \code{mxExpectationMixture()} fallback), \code{"nlcfa"} (require native C++ fit function; error if unavailable), or \code{"mixture"} (force stock mixture engine).}
 
 \item{autoRun}{Logical; run the model immediately (default \code{getOption("umx_auto_run")}).}
 
@@ -86,11 +74,11 @@ selects it automatically; otherwise it falls back seamlessly to stock OpenMx
 Unlike standard Gaussian-factor NLCFA, \code{umxNLCFA} jointly handles three
 measurement confounds that otherwise generate spurious differentiation:
 \enumerate{
-\item \strong{Floor and ceiling censoring} via either direct \code{lower}/\code{upper} bounds
-(including simultaneous two-sided censoring on \code{engine = "nlcfa"}) or
-double-entry Tobit pairs prepared with \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}
-(\code{DEvars}), freely mixed with uncensored continuous indicators in the same
-battery.
+\item \strong{Floor and ceiling censoring} via \code{lower}/\code{upper} bounds on raw numeric
+indicators (including simultaneous two-sided censoring on the same
+indicator), freely mixed with uncensored indicators in the same battery.
+Bounds are fixed and known; both engines (native and the stock-OpenMx
+mixture fallback) support every censoring specification.
 \item \strong{Non-Gaussian / skewed latent factor distributions} via an analytically
 standardized 1-parameter Jones-Pewsey sinh-arcsinh (\code{SHASH}) latent
 density (\code{latentDensity = "shash"}), which nests exact \eqn{N(0, 1)}
@@ -123,21 +111,19 @@ quadrature runs on a fixed symmetric grid over \verb{[-5.5, 5.5]} (default
 evaluates Gaussian \eqn{g} on the exact same quadrature grid, enabling exact
 nested likelihood-ratio tests via \code{\link[=umxCompare]{umxCompare()}} with zero grid mismatch.
 
-Censoring may be specified in two ways:
-\itemize{
-\item \strong{Direct bounds} (\code{lower} and/or \code{upper}, supported on \code{engine = "nlcfa"}):
-pass raw numeric columns in \code{selDVs} and specify per-indicator floor
-(\code{lower}, observations \verb{<= lower} left-censored) and/or ceiling (\code{upper},
-observations \verb{>= upper} right-censored), including simultaneous two-sided
-censoring on the same indicator.
-\item \strong{Double-entry pairs} (\code{DEvars}, supported on both engines): prepare the
-data with \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}} using \code{sep = ""} and \code{nSib = 1}.
-When \code{engine = "nlcfa"} is active with fixed cuts, double-entry pairs are
-translated automatically into single numeric columns with exact Tobit
-bounds for bit-identical log-likelihoods; free censoring thresholds
-(\code{fixCensorThresholds = "no"}) fall back automatically to
-\code{engine = "mixture"}.
-}
+Censoring uses a single interface on both engines: pass raw numeric
+columns in \code{selDVs} and per-indicator floor (\code{lower}; observations
+\verb{<= lower} are left-censored) and/or ceiling (\code{upper}; observations
+\verb{>= upper} are right-censored) bounds -- scalar, length-\code{J}, or named by
+\code{selDVs} (\code{-Inf}/\code{+Inf} or \code{NA} means uncensored) -- including
+simultaneous two-sided censoring on the same indicator. With
+\code{engine = "auto"} (default) the native C++ \code{mxFitFunctionNLCFA()} is
+used when installed; otherwise (e.g. CRAN OpenMx) the model falls back
+automatically to stock OpenMx mixture estimation with internally
+double-entered censored columns at the same fixed bounds, giving
+identical likelihoods. Censoring thresholds are fixed known bounds by
+design: freely estimated thresholds are not supported here (see
+\code{\link[=umxRAM_DE]{umxRAM_DE()}} for free-threshold double-entry linear SEM).
 }
 \examples{
 set.seed(42)
@@ -154,14 +140,12 @@ umxSummary(m1)
 p = plot(m1)
 
 \dontrun{
-# Right-censored ceiling battery with double-entry Tobit + SHASH latent g
+# Right-censored ceiling battery: Tobit ceiling + SHASH latent g
 dfCeil = df
 dfCeil$y1 = pmin(dfCeil$y1, 1.0)
 dfCeil$y2 = pmin(dfCeil$y2, 1.0)
-dfDE = umx_make_double_entry_data(dfCeil, cols = list(y1 = ">= 1.0", y2 = ">= 1.0"),
-	sep = "", nSib = 1)
 mTobit = umxNLCFA("demo_tobit_shash", selDVs = c("y1", "y2", "y3", "y4"),
-	DEvars = c("y1", "y2"), data = dfDE, latentDensity = "shash")
+	upper = c(y1 = 1.0, y2 = 1.0), data = dfCeil, latentDensity = "shash")
 umxSummary(mTobit)
 plot(mTobit, what = "density")
 }
@@ -174,7 +158,7 @@ plot(mTobit, what = "density")
 }
 }
 \seealso{
-\code{\link[=umxSLODR]{umxSLODR()}}, \code{\link[=umxSummaryNLCFA]{umxSummaryNLCFA()}}, \code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}}, \code{\link[=umx_make_double_entry_data]{umx_make_double_entry_data()}}, \code{\link[=umxRAM_DE]{umxRAM_DE()}}, \code{\link[=umxCompare]{umxCompare()}}
+\code{\link[=umxSLODR]{umxSLODR()}}, \code{\link[=umxSummaryNLCFA]{umxSummaryNLCFA()}}, \code{\link[=umxPlotNLCFA]{umxPlotNLCFA()}}, \code{\link[=umxRAM_DE]{umxRAM_DE()}}, \code{\link[=umxCompare]{umxCompare()}}
 
 Other Core Model Building Functions:
 \code{\link{umx}},

@@ -1348,8 +1348,7 @@ umxIP_DE <- function(name = "IP_DE", selDVs, selCovs = NULL, dzData = NULL, mzDa
 #'   optional `x`, either tail order) specifies simultaneous floor-and-ceiling censoring (`side = "both"`);
 #'   single character comparisons (e.g. `"<= 0"`, `">= 40"`) or a function are also allowed.
 #'   Known finite bounds are stored in attribute `umxDoubleEntry` for optional use by [umxACE_DE()],
-#'   [umxCP_DE()], [umxIP_DE()], [umxRAM_DE()], and [umxNLCFA()] with
-#'   `fixCensorThresholds = "auto"` or `"yes"`.
+#'   [umxCP_DE()], [umxIP_DE()], and [umxRAM_DE()].
 #' @param doubleEntrySuffix Suffixes for the continuous and censored columns (default = c("_cont", "_cens")).
 #' @param sep Suffix/separator for twin indices (default = "_T").
 #' @param nSib Number of siblings/twins (default = 2).
