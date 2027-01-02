@@ -14,7 +14,8 @@ xmu_make_simplexQ_paths(
   traitLoading = c("equal", "fixed"),
   arLbound = 0,
   arUbound = 0.999,
-  traitLbound = 0
+  traitLbound = 0,
+  bridges = NULL
 )
 }
 \arguments{
@@ -40,6 +41,14 @@ trait variance free).}
 \item{arLbound, }{arUbound Lower/upper bounds for lag-1 AR paths.}
 
 \item{traitLbound}{Lower bound for trait loadings in \code{"equal"} mode.}
+
+\item{bridges}{Optional named character vector of directed domain pairs
+\code{c(fromDomain = "toDomain")} adding one lag-1 AR path from the last
+latent state of \code{fromDomain} to the first latent state of \code{toDomain}
+(label \verb{ar_bridge_<from>_to_<to>}, bounds as for within-domain AR
+paths). Use to bridge an instrument swap split into two domains
+(e.g. \code{bridges = c(cards_table = "cards_comp")}); unbridged domains
+remain independent chains. \code{NULL} (default) adds no bridges.}
 }
 \value{
 A list with elements \code{paths} (list of \code{umxPath} objects) and

@@ -12,12 +12,15 @@ xmu_simplexQ_as(model, className)
 \item{className}{Target subclass name to construct.}
 }
 \value{
-A new model of class \code{className} with the source model's slots.
+The model relabeled to class \code{className}, with RAM slots preserved and target-only slots initialized.
 }
 \description{
-\code{umxRAM()} returns an \code{MxRAMModel}, which cannot be used with \code{new()} and
-has no coercion path to sibling \code{MxModel} subclasses. This helper builds a
-fresh object of the target class and copies every shared slot across.
+\code{umxRAM()} returns an \code{MxRAMModel}, which cannot be instantiated with
+\code{new()} (RAM initialization fails on an empty model), so the target
+subclass cannot be constructed fresh. This helper instead relabels the
+RAM model's class in place (the same device as the \code{MxModelGSEM}
+coercion in \code{umx-package.R}), preserving every RAM slot, and initializes
+any target-only slots (currently \code{spec}) to \code{list()}.
 }
 \seealso{
 Other xmu internal not for end user:

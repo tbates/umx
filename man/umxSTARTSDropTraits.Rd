@@ -35,11 +35,13 @@ is the classic STARTS likelihood-ratio test of whether permanent traits
 are needed at all, with AIC/BIC alongside.
 }
 \details{
-The refit reuses the specification recorded on the STARTS model at build
-time (domains and waves, \code{g}, error specification, trait-loading mode is
-dropped with the traits, and all bounds), and the data stored in the
-fitted model. Supply \code{data} to refit on a different \code{data.frame} with the
-same indicator columns.
+The nested model is the fitted STARTS model with its permanent-trait
+latents removed from every RAM matrix (\code{A}, \code{S}, \code{M}, \code{F}) and from
+\code{latentVars}: all other cells -- fitted values, bounds, equality labels,
+bridges, and any post-build edits made with \code{mxModel()}/\code{umxModify()} --
+are preserved exactly, and the refit starts from the STARTS estimates.
+The data are those stored in the fitted model unless \code{data} supplies a
+\code{data.frame} with the same indicator columns.
 }
 \examples{
 \dontrun{

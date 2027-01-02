@@ -4,7 +4,13 @@
 \alias{xmu_simplexQ_check}
 \title{Validate longitudinal simplex inputs}
 \usage{
-xmu_simplexQ_check(selDVsList, data, traits = FALSE, g = FALSE)
+xmu_simplexQ_check(
+  selDVsList,
+  data,
+  traits = FALSE,
+  g = FALSE,
+  traitDomains = character(0)
+)
 }
 \arguments{
 \item{selDVsList}{Named list of wave-ordered indicator vectors (output of
@@ -12,10 +18,14 @@ xmu_simplexQ_check(selDVsList, data, traits = FALSE, g = FALSE)
 
 \item{data}{Data frame holding the indicators.}
 
-\item{traits}{Logical: \code{TRUE} for STARTS (minimum 4 waves/domain),
-\code{FALSE} for quasi-simplex (minimum 3 waves/domain).}
+\item{traits}{Logical: \code{TRUE} for STARTS (minimum 4 waves for trait domains in
+\code{traitDomains}, 3 waves for other domains), \code{FALSE} for quasi-simplex
+(minimum 3 waves/domain).}
 
 \item{g}{Logical: whether a general factor was requested.}
+
+\item{traitDomains}{Character vector of domain names receiving a trait
+(only relevant when \code{traits = TRUE}).}
 }
 \value{
 Invisibly returns \code{TRUE}; stops with an informative message otherwise.

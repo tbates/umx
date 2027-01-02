@@ -12,6 +12,7 @@ umxSimplexQ(
   error = c("constant", "wiley"),
   arLbound = 0,
   arUbound = 0.999,
+  bridges = NULL,
   autoRun = getOption("umx_auto_run"),
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL
@@ -35,6 +36,14 @@ different numbers of waves (minimum 3).}
 
 \item{arLbound, }{arUbound Lower/upper bounds for lag-1 AR paths
 (defaults 0 and 0.999).}
+
+\item{bridges}{Optional named character vector of directed domain pairs
+\code{c(fromDomain = "toDomain")} adding one lag-1 AR path from the last
+latent state of \code{fromDomain} to the first latent state of \code{toDomain}
+(label \verb{ar_bridge_<from>_to_<to>}, bounds as for within-domain AR
+paths). Use to bridge an instrument swap split into two domains
+(e.g. \code{bridges = c(cards_table = "cards_comp")}); unbridged domains
+remain independent chains. \code{NULL} (default) adds no bridges.}
 
 \item{autoRun}{Whether to run the model (default from
 \code{getOption("umx_auto_run")}).}

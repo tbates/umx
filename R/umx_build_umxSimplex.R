@@ -567,13 +567,16 @@ xmu_simplexQ_domains <- function(selDVs) {
 #' @param selDVsList Named list of wave-ordered indicator vectors (output of
 #'   `xmu_simplexQ_domains()`).
 #' @param data Data frame holding the indicators.
-#' @param traits Logical: `TRUE` for STARTS (minimum 4 waves/domain),
-#'   `FALSE` for quasi-simplex (minimum 3 waves/domain).
+#' @param traits Logical: `TRUE` for STARTS (minimum 4 waves for trait domains in
+#'   `traitDomains`, 3 waves for other domains), `FALSE` for quasi-simplex
+#'   (minimum 3 waves/domain).
 #' @param g Logical: whether a general factor was requested.
+#' @param traitDomains Character vector of domain names receiving a trait
+#'   (only relevant when `traits = TRUE`).
 #' @return Invisibly returns `TRUE`; stops with an informative message otherwise.
 #' @keywords internal
 #' @family xmu internal not for end user
-xmu_simplexQ_check <- function(selDVsList, data, traits = FALSE, g = FALSE) {
+xmu_simplexQ_check <- function(selDVsList, data, traits = FALSE, g = FALSE, traitDomains = character(0)) {
 	if (!is.data.frame(data)) {
 		stop("umxSimplexQ/umxSTARTS: data must be a data.frame of raw scores (covariance input is not supported in v1).")
 	}
@@ -589,12 +592,13 @@ xmu_simplexQ_check <- function(selDVsList, data, traits = FALSE, g = FALSE) {
 				"Ordinal/factor indicators are not supported in v1.")
 		}
 	}
-	minWaves = if (traits) 4L else 3L
 	for (dName in names(selDVsList)) {
 		nWave = length(selDVsList[[dName]])
+		hasTrait = isTRUE(traits) && (dName %in% traitDomains)
+		minWaves = if (hasTrait) 4L else 3L
 		if (nWave < minWaves) {
 			stop("umxSimplexQ/umxSTARTS: domain '", dName, "' has ", nWave,
-				" wave(s); ", if (traits) "STARTS" else "quasi-simplex",
+				" wave(s); ", if (hasTrait) "STARTS" else "quasi-simplex",
 				" needs at least ", minWaves, " waves per domain.")
 		}
 	}
@@ -627,16 +631,24 @@ xmu_simplexQ_check <- function(selDVsList, data, traits = FALSE, g = FALSE) {
 #'   trait variance free).
 #' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths.
 #' @param traitLbound Lower bound for trait loadings in `"equal"` mode.
+#' @param bridges Optional named character vector of directed domain pairs
+#'   `c(fromDomain = "toDomain")` adding one lag-1 AR path from the last
+#'   latent state of `fromDomain` to the first latent state of `toDomain`
+#'   (label `ar_bridge_<from>_to_<to>`, bounds as for within-domain AR
+#'   paths). Use to bridge an instrument swap split into two domains
+#'   (e.g. `bridges = c(cards_table = "cards_comp")`); unbridged domains
+#'   remain independent chains. `NULL` (default) adds no bridges.
 #' @return A list with elements `paths` (list of `umxPath` objects) and
 #'   `spec` (modelling choices, stored on the fitted model's `spec` slot).
 #' @keywords internal
 #' @family xmu internal not for end user
 xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 		traitDomains = character(0), error = c("constant", "wiley"),
-		traitLoading = c("equal", "fixed"), arLbound = 0, arUbound = 0.999, traitLbound = 0) {
+		traitLoading = c("equal", "fixed"), arLbound = 0, arUbound = 0.999, traitLbound = 0,
+		bridges = NULL) {
 	error = match.arg(error)
 	traitLoading = match.arg(traitLoading)
-	xmu_simplexQ_check(selDVsList = selDVsList, data = data, traits = traits, g = g)
+	xmu_simplexQ_check(selDVsList = selDVsList, data = data, traits = traits, g = g, traitDomains = traitDomains)
 	if (traits) {
 		if (length(traitDomains) == 0L) traitDomains = names(selDVsList)
 		unknownDomains = setdiff(traitDomains, names(selDVsList))
@@ -645,6 +657,22 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 		}
 	} else {
 		traitDomains = character(0)
+	}
+	if (length(bridges) > 0L) {
+		if (!is.character(bridges) || is.null(names(bridges)) || anyNA(names(bridges)) || anyNA(bridges) ||
+			any(!nzchar(names(bridges))) || any(!nzchar(bridges))) {
+			stop("umxSimplexQ/umxSTARTS: 'bridges' must be a named character vector c(fromDomain = \"toDomain\") naming domains in selDVs.")
+		}
+		badBridgeDomains = setdiff(c(names(bridges), bridges), names(selDVsList))
+		if (length(badBridgeDomains) > 0L) {
+			stop("umxSimplexQ/umxSTARTS: 'bridges' names domain(s) not in selDVs: ", paste(badBridgeDomains, collapse = ", "))
+		}
+		if (any(names(bridges) == bridges)) {
+			stop("umxSimplexQ/umxSTARTS: a bridge's from- and to-domains must differ.")
+		}
+		if (anyDuplicated(paste(names(bridges), bridges)) > 0L) {
+			stop("umxSimplexQ/umxSTARTS: duplicate bridge(s) in 'bridges'.")
+		}
 	}
 	if (error == "wiley") {
 		for (dName in names(selDVsList)) {
@@ -712,6 +740,16 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 			}
 		}
 	}
+	# Directed cross-domain bridges (e.g. instrument swap split into two domains)
+	for (bIdx in seq_along(bridges)) {
+		fromDomain = names(bridges)[bIdx]
+		toDomain = bridges[bIdx]
+		fromState = paste0("s_", selDVsList[[fromDomain]][length(selDVsList[[fromDomain]])])
+		toState = paste0("s_", selDVsList[[toDomain]][1L])
+		paths[[length(paths) + 1L]] = umxPath(fromState, to = toState,
+			values = 0.7, labels = paste0("ar_bridge_", fromDomain, "_to_", toDomain),
+			lbound = arLbound, ubound = arUbound)
+	}
 	if (length(var1Latents) > 0L) {
 		paths[[length(paths) + 1L]] = umxPath(v1m0 = var1Latents)
 	}
@@ -721,7 +759,7 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 	paths[[length(paths) + 1L]] = umxPath(means = allIndicators)
 	spec = list(selDVs = selDVsList, g = g, traits = traits, traitDomains = traitDomains,
 		error = error, traitLoading = traitLoading,
-		arLbound = arLbound, arUbound = arUbound, traitLbound = traitLbound)
+		arLbound = arLbound, arUbound = arUbound, traitLbound = traitLbound, bridges = bridges)
 	list(paths = paths, spec = spec)
 }
 
@@ -768,6 +806,13 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 #'   `"wiley"` (Wiley-Wiley boundary equalities).
 #' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths
 #'   (defaults 0 and 0.999).
+#' @param bridges Optional named character vector of directed domain pairs
+#'   `c(fromDomain = "toDomain")` adding one lag-1 AR path from the last
+#'   latent state of `fromDomain` to the first latent state of `toDomain`
+#'   (label `ar_bridge_<from>_to_<to>`, bounds as for within-domain AR
+#'   paths). Use to bridge an instrument swap split into two domains
+#'   (e.g. `bridges = c(cards_table = "cards_comp")`); unbridged domains
+#'   remain independent chains. `NULL` (default) adds no bridges.
 #' @param autoRun Whether to run the model (default from
 #'   `getOption("umx_auto_run")`).
 #' @param tryHard Fitting method passed to OpenMx: `"no"` uses `mxRun`,
@@ -801,7 +846,7 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 #' umxSummary(m1)
 #' }
 umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
-		error = c("constant", "wiley"), arLbound = 0, arUbound = 0.999,
+		error = c("constant", "wiley"), arLbound = 0, arUbound = 0.999, bridges = NULL,
 		autoRun = getOption("umx_auto_run"),
 		tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
 	error = match.arg(error)
@@ -809,7 +854,8 @@ umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
 	selDVsList = xmu_simplexQ_domains(selDVs)
 	built = xmu_make_simplexQ_paths(selDVsList = selDVsList, data = data, g = g,
 		traits = FALSE, traitDomains = character(0), error = error,
-		traitLoading = "equal", arLbound = arLbound, arUbound = arUbound, traitLbound = 0)
+		traitLoading = "equal", arLbound = arLbound, arUbound = arUbound, traitLbound = 0,
+		bridges = bridges)
 	selVars = unlist(selDVsList, use.names = FALSE)
 	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
@@ -852,7 +898,7 @@ umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
 #' @param selDVs Indicator columns in `data`, wave-ordered within domain:
 #'   either a character vector (single domain) or a named list of character
 #'   vectors (multi-domain, list names are domain names). Domains may have
-#'   different numbers of waves (minimum 4).
+#'   different numbers of waves (minimum 4 for trait domains, 3 otherwise).
 #' @param data Raw `data.frame` holding the indicators.
 #' @param g Logical: add a time-invariant general factor across domains
 #'   (default `FALSE`; needs at least 2 domains).
@@ -867,6 +913,13 @@ umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
 #'   (defaults 0 and 0.999).
 #' @param traitLbound Lower bound for trait loadings in `"equal"` mode
 #'   (default 0).
+#' @param bridges Optional named character vector of directed domain pairs
+#'   `c(fromDomain = "toDomain")` adding one lag-1 AR path from the last
+#'   latent state of `fromDomain` to the first latent state of `toDomain`
+#'   (label `ar_bridge_<from>_to_<to>`, bounds as for within-domain AR
+#'   paths). Use to bridge an instrument swap split into two domains
+#'   (e.g. `bridges = c(cards_table = "cards_comp")`); unbridged domains
+#'   remain independent chains. `NULL` (default) adds no bridges.
 #' @param autoRun Whether to run the model (default from
 #'   `getOption("umx_auto_run")`).
 #' @param tryHard Fitting method passed to OpenMx: `"no"` uses `mxRun`,
@@ -901,7 +954,7 @@ umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
 #' }
 umxSTARTS <- function(name = "STARTS", selDVs, data, g = FALSE,
 		error = c("constant", "wiley"), traitLoading = c("equal", "fixed"),
-		traitDomains = NULL, arLbound = 0, arUbound = 0.999, traitLbound = 0,
+		traitDomains = NULL, arLbound = 0, arUbound = 0.999, traitLbound = 0, bridges = NULL,
 		autoRun = getOption("umx_auto_run"),
 		tryHard = c("no", "yes", "ordinal", "search", "auto"), optimizer = NULL) {
 	error = match.arg(error)
@@ -912,7 +965,7 @@ umxSTARTS <- function(name = "STARTS", selDVs, data, g = FALSE,
 	built = xmu_make_simplexQ_paths(selDVsList = selDVsList, data = data, g = g,
 		traits = TRUE, traitDomains = traitDomains, error = error,
 		traitLoading = traitLoading, arLbound = arLbound, arUbound = arUbound,
-		traitLbound = traitLbound)
+		traitLbound = traitLbound, bridges = bridges)
 	selVars = unlist(selDVsList, use.names = FALSE)
 	oldOptimizer = umx_set_optimizer(silent = TRUE)
 	on.exit(umx_set_optimizer(oldOptimizer, silent = TRUE), add = TRUE)
@@ -936,11 +989,13 @@ umxSTARTS <- function(name = "STARTS", selDVs, data, g = FALSE,
 #' are needed at all, with AIC/BIC alongside.
 #'
 #' @details
-#' The refit reuses the specification recorded on the STARTS model at build
-#' time (domains and waves, `g`, error specification, trait-loading mode is
-#' dropped with the traits, and all bounds), and the data stored in the
-#' fitted model. Supply `data` to refit on a different `data.frame` with the
-#' same indicator columns.
+#' The nested model is the fitted STARTS model with its permanent-trait
+#' latents removed from every RAM matrix (`A`, `S`, `M`, `F`) and from
+#' `latentVars`: all other cells -- fitted values, bounds, equality labels,
+#' bridges, and any post-build edits made with `mxModel()`/`umxModify()` --
+#' are preserved exactly, and the refit starts from the STARTS estimates.
+#' The data are those stored in the fitted model unless `data` supplies a
+#' `data.frame` with the same indicator columns.
 #'
 #' @param model A fitted (or built) `MxModelSTARTS` model from [umxSTARTS()].
 #' @param data Optional raw `data.frame` to refit on; defaults to the data
@@ -976,15 +1031,40 @@ umxSTARTSDropTraits <- function(model, data = NULL,
 		stop("umxSTARTSDropTraits: no data stored in the model; supply data = <data.frame>.")
 	}
 	data = as.data.frame(data)
-	built = xmu_make_simplexQ_paths(selDVsList = spec$selDVs, data = data, g = spec$g,
-		traits = FALSE, traitDomains = character(0), error = spec$error,
-		traitLoading = "equal", arLbound = spec$arLbound, arUbound = spec$arUbound,
-		traitLbound = 0)
 	selVars = unlist(spec$selDVs, use.names = FALSE)
-	qsModel = umxRAM(paste0(model@name, "_QS"), built$paths,
-		data = data[, selVars, drop = FALSE], autoRun = FALSE)
-	qsModel = xmu_simplexQ_as(qsModel, "MxModelSimplexQ")
-	qsModel@spec = built$spec
+	qsModel = model
+	qsModel@name = paste0(model@name, "_QS")
+	# Drop trait latents from every RAM matrix (and latentVars), preserving all
+	# other cells exactly: fitted values, bounds, equality labels, bridges,
+	# and any post-build edits survive into the nested fit.
+	dropVars = paste0("trait_", spec$traitDomains)
+	if (length(dropVars) > 0L) {
+		for (matName in c("A", "S", "M", "F")) {
+			mat = qsModel@matrices[[matName]]
+			if (!is.null(mat)) {
+				for (compName in c("values", "labels", "free", "lbound", "ubound")) {
+					compMat = methods::slot(mat, compName)
+					if (!is.null(rownames(compMat))) {
+						compMat = compMat[!(rownames(compMat) %in% dropVars), , drop = FALSE]
+					}
+					if (!is.null(colnames(compMat))) {
+						compMat = compMat[, !(colnames(compMat) %in% dropVars), drop = FALSE]
+					}
+					methods::slot(mat, compName) = compMat
+				}
+				qsModel@matrices[[matName]] = mat
+			}
+		}
+		qsModel@latentVars = setdiff(qsModel@latentVars, dropVars)
+	}
+	newSpec = spec
+	newSpec$traits = FALSE
+	newSpec$traitDomains = character(0)
+	qsModel@spec = newSpec
+	class(qsModel) = "MxModelSimplexQ"
+	qsModel@data@observed = data[, selVars, drop = FALSE]
+	# Fresh empty output: surgery invalidates the STARTS run stored in the model
+	qsModel@output = OpenMx::mxModel(paste0(model@name, "_QS_template"))@output
 	qsModel = xmu_safe_run_summary(qsModel, autoRun = autoRun, tryHard = tryHard)
 	return(qsModel)
 }
@@ -1057,10 +1137,41 @@ xmu_simplex_decomposition <- function(model) {
 			}
 		}
 	}
-	decomposition = do.call(rbind, decompRows)
-	arPaths = if (length(arRows) > 0L) do.call(rbind, arRows) else
-		data.frame(domain = character(0), from = character(0), to = character(0),
+	if (length(spec$bridges) > 0L) {
+		for (bIdx in seq_along(spec$bridges)) {
+			fromDomain = names(spec$bridges)[bIdx]
+			toDomain = spec$bridges[bIdx]
+			fromInd = spec$selDVs[[fromDomain]][length(spec$selDVs[[fromDomain]])]
+			toInd = spec$selDVs[[toDomain]][1L]
+			fromState = paste0("s_", fromInd)
+			toState = paste0("s_", toInd)
+			betaStd = getStd("A", toState, fromState)
+			betaSE = getStd("A", toState, fromState, what = "Std.SE")
+			rawBeta = tryCatch(as.numeric(model$A$values[toState, fromState]),
+				error = function(e) NA_real_)
+			arRows[[length(arRows) + 1L]] = data.frame(domain = paste0(fromDomain, "->", toDomain),
+				from = fromInd, to = toInd,
+				beta = betaStd, se = betaSE, rawBeta = rawBeta,
+				stringsAsFactors = FALSE)
+		}
+	}
+	decomposition = decompRows[[1L]]
+	if (length(decompRows) > 1L) {
+		for (rIdx in 2:length(decompRows)) {
+			decomposition = rbind(decomposition, decompRows[[rIdx]])
+		}
+	}
+	if (length(arRows) > 0L) {
+		arPaths = arRows[[1L]]
+		if (length(arRows) > 1L) {
+			for (rIdx in 2:length(arRows)) {
+				arPaths = rbind(arPaths, arRows[[rIdx]])
+			}
+		}
+	} else {
+		arPaths = data.frame(domain = character(0), from = character(0), to = character(0),
 			beta = numeric(0), se = numeric(0), rawBeta = numeric(0), stringsAsFactors = FALSE)
+	}
 	list(arPaths = arPaths, decomposition = decomposition)
 }
 
@@ -1149,7 +1260,10 @@ xmu_plot_variance_decomposition <- function(model, digits = 1) {
 		barRows[[length(barRows) + 1L]] = data.frame(domain = decomp$domain, wave = decomp$wave,
 			component = "trait", pct = decomp$pct_trait, stringsAsFactors = FALSE)
 	}
-	barDF = do.call(rbind, barRows)
+	barDF = barRows[[1L]]
+	for (rIdx in 2:length(barRows)) {
+		barDF = rbind(barDF, barRows[[rIdx]])
+	}
 	barDF$domain = factor(barDF$domain, levels = names(spec$selDVs))
 	componentLevels = c("occasion error", "AR state", "trait", "g")
 	barDF$component = factor(barDF$component, levels = intersect(componentLevels, unique(barDF$component)))
@@ -1279,21 +1393,23 @@ plot.MxModelSTARTS <- function(x, digits = 1, ...) {
 #' Coerce a RAM model to a simplexQ/STARTS model class by slot copy
 #'
 #' @description
-#' `umxRAM()` returns an `MxRAMModel`, which cannot be used with `new()` and
-#' has no coercion path to sibling `MxModel` subclasses. This helper builds a
-#' fresh object of the target class and copies every shared slot across.
+#' `umxRAM()` returns an `MxRAMModel`, which cannot be instantiated with
+#' `new()` (RAM initialization fails on an empty model), so the target
+#' subclass cannot be constructed fresh. This helper instead relabels the
+#' RAM model's class in place (the same device as the `MxModelGSEM`
+#' coercion in `umx-package.R`), preserving every RAM slot, and initializes
+#' any target-only slots (currently `spec`) to `list()`.
 #'
 #' @param model An `MxRAMModel` (or `MxModel`) to coerce.
 #' @param className Target subclass name to construct.
-#' @return A new model of class `className` with the source model's slots.
+#' @return The model relabeled to class `className`, with RAM slots preserved and target-only slots initialized.
 #' @keywords internal
 #' @family xmu internal not for end user
 xmu_simplexQ_as <- function(model, className) {
-	out = methods::new(className)
-	for (slotName in methods::slotNames(model)) {
-		if (slotName %in% methods::slotNames(out)) {
-			methods::slot(out, slotName) = methods::slot(model, slotName)
-		}
+	out = model
+	class(out) = className
+	for (slotName in setdiff(methods::slotNames(out), methods::slotNames(model))) {
+		methods::slot(out, slotName) = list()
 	}
 	return(out)
 }

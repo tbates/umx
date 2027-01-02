@@ -15,6 +15,7 @@ umxSTARTS(
   arLbound = 0,
   arUbound = 0.999,
   traitLbound = 0,
+  bridges = NULL,
   autoRun = getOption("umx_auto_run"),
   tryHard = c("no", "yes", "ordinal", "search", "auto"),
   optimizer = NULL
@@ -26,7 +27,7 @@ umxSTARTS(
 \item{selDVs}{Indicator columns in \code{data}, wave-ordered within domain:
 either a character vector (single domain) or a named list of character
 vectors (multi-domain, list names are domain names). Domains may have
-different numbers of waves (minimum 4).}
+different numbers of waves (minimum 4 for trait domains, 3 otherwise).}
 
 \item{data}{Raw \code{data.frame} holding the indicators.}
 
@@ -48,6 +49,14 @@ permanent trait (default \code{NULL}: all domains).}
 
 \item{traitLbound}{Lower bound for trait loadings in \code{"equal"} mode
 (default 0).}
+
+\item{bridges}{Optional named character vector of directed domain pairs
+\code{c(fromDomain = "toDomain")} adding one lag-1 AR path from the last
+latent state of \code{fromDomain} to the first latent state of \code{toDomain}
+(label \verb{ar_bridge_<from>_to_<to>}, bounds as for within-domain AR
+paths). Use to bridge an instrument swap split into two domains
+(e.g. \code{bridges = c(cards_table = "cards_comp")}); unbridged domains
+remain independent chains. \code{NULL} (default) adds no bridges.}
 
 \item{autoRun}{Whether to run the model (default from
 \code{getOption("umx_auto_run")}).}

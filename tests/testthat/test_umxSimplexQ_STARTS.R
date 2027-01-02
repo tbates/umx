@@ -142,3 +142,195 @@ test_that("umxSimplexQ/STARTS clean errors", {
 	expect_error(umxSimplexQ(selDVs = paste0("y", 1:4), data = dfFactor), "numeric")
 	expect_error(umxSTARTSDropTraits(list()), "MxModelSTARTS")
 })
+
+
+test_that("MxModelSimplexQ/STARTS inherit MxRAMModel (post-build mxModel paths work)", {
+	set.seed(99)
+	n = 200
+	df = data.frame(
+		y1 = rnorm(n), y2 = rnorm(n), y3 = rnorm(n), y4 = rnorm(n),
+		a1 = rnorm(n), a2 = rnorm(n), a3 = rnorm(n), a4 = rnorm(n)
+	)
+	mQS = umxSimplexQ(selDVs = c("y1", "y2", "y3", "y4"), data = df, autoRun = FALSE)
+	expect_true(inherits(mQS, "MxModelSimplexQ"))
+	expect_true(is(mQS, "MxRAMModel"))
+	mAdd = OpenMx::mxModel(mQS, umxPath(from = "s_y1", to = "s_y3", fixedAt = 0, labels = "lag2_fixed"))
+	expect_true(inherits(mAdd, "MxModelSimplexQ"))
+	expect_true(is(mAdd, "MxRAMModel"))
+	mRun = OpenMx::mxRun(mAdd, silent = TRUE)
+	expect_true(inherits(mRun, "MxModelSimplexQ"))
+	expect_equal(mRun$output$status$code, 0L)
+
+	mSTARTS = umxSTARTS(selDVs = list(c("a1", "a2", "a3", "a4"), c("y1", "y2", "y3", "y4")),
+		data = df, autoRun = FALSE)
+	expect_true(inherits(mSTARTS, "MxModelSTARTS"))
+	expect_true(is(mSTARTS, "MxRAMModel"))
+	mAddS = OpenMx::mxModel(mSTARTS, umxPath(from = "s_a1", to = "s_a3", fixedAt = 0, labels = "lag2_fixed"))
+	expect_true(inherits(mAddS, "MxModelSTARTS"))
+	expect_true(is(mAddS, "MxRAMModel"))
+})
+
+
+test_that("umxSTARTS allows 3-wave domains omitted from traitDomains (>=4 waves only for trait domains)", {
+	set.seed(11)
+	n = 300
+	sa = matrix(0, n, 4)
+	sa[, 1] = rnorm(n, 0, sqrt(0.5))
+	for (t in 2:4) {
+		sa[, t] = 0.7 * sa[, t - 1] + rnorm(n, 0, sqrt(0.3))
+	}
+	se = matrix(0, n, 3)
+	se[, 1] = rnorm(n, 0, sqrt(0.5))
+	for (t in 2:3) {
+		se[, t] = 0.6 * se[, t - 1] + rnorm(n, 0, sqrt(0.3))
+	}
+	traitA = rnorm(n)
+	df = data.frame(
+		a1 = traitA + sa[, 1] + rnorm(n, 0, sqrt(0.2)),
+		a2 = traitA + sa[, 2] + rnorm(n, 0, sqrt(0.2)),
+		a3 = traitA + sa[, 3] + rnorm(n, 0, sqrt(0.2)),
+		a4 = traitA + sa[, 4] + rnorm(n, 0, sqrt(0.2)),
+		e1 = se[, 1] + rnorm(n, 0, sqrt(0.2)),
+		e2 = se[, 2] + rnorm(n, 0, sqrt(0.2)),
+		e3 = se[, 3] + rnorm(n, 0, sqrt(0.2))
+	)
+
+	# Non-trait domain e has only 3 waves: builds, fits, decomposes
+	mMixed = umxSTARTS(selDVs = list(a = c("a1", "a2", "a3", "a4"), e = c("e1", "e2", "e3")),
+		data = df, traitDomains = "a", autoRun = TRUE, tryHard = "no")
+	expect_true(inherits(mMixed, "MxModelSTARTS"))
+	expect_true(is(mMixed, "MxRAMModel"))
+	expect_equal(mMixed$output$status$code, 0L)
+	ext = umx:::xmu_simplex_decomposition(mMixed)
+	pctCols = grep("^pct_", names(ext$decomposition), value = TRUE)
+	expect_lt(max(abs(rowSums(ext$decomposition[, pctCols, drop = FALSE]) - 100)), 0.6)
+	expect_lt(max(ext$decomposition$pct_trait[5:7]), 1e-8)
+
+	# Trait domain with 3 waves still errors (>= 4); non-trait domain with 2 waves errors (>= 3)
+	expect_error(umxSTARTS(selDVs = list(a = c("a1", "a2", "a3"), e = c("e1", "e2", "e3", "a4")),
+		data = df, traitDomains = "a", autoRun = FALSE), "at least 4 waves")
+	expect_error(umxSTARTS(selDVs = list(a = c("a1", "a2", "a3", "a4"), e = c("e1", "e2")),
+		data = df, traitDomains = "a", autoRun = FALSE), "at least 3 waves")
+})
+
+
+test_that("bridges link split domains across an instrument swap (constant + wiley regimes)", {
+	set.seed(21)
+	n = 300
+	sChain = matrix(0, n, 7)
+	sChain[, 1] = rnorm(n, 0, sqrt(0.5))
+	for (t in 2:7) {
+		sChain[, t] = 0.65 * sChain[, t - 1] + rnorm(n, 0, sqrt(0.3))
+	}
+	traitPost = rnorm(n, 0, 0.5)
+	df = data.frame(
+		p1 = sChain[, 1] + rnorm(n, 0, 0.45), p2 = sChain[, 2] + rnorm(n, 0, 0.45),
+		p3 = sChain[, 3] + rnorm(n, 0, 0.45),
+		q1 = traitPost + sChain[, 4] + rnorm(n, 0, 0.3),
+		q2 = traitPost + sChain[, 5] + rnorm(n, 0, 0.3),
+		q3 = traitPost + sChain[, 6] + rnorm(n, 0, 0.3),
+		q4 = traitPost + sChain[, 7] + rnorm(n, 0, 0.3)
+	)
+	sel = list(pre = c("p1", "p2", "p3"), post = c("q1", "q2", "q3", "q4"))
+
+	# Constant errors: each instrument domain gets its own error variance; bridge fits
+	mB = umxSTARTS(selDVs = sel, data = df, traitDomains = "post",
+		bridges = c(pre = "post"), autoRun = TRUE, tryHard = "no")
+	expect_equal(mB$output$status$code, 0L)
+	expect_equal(mB@spec$bridges, c(pre = "post"))
+	expect_true("ar_bridge_pre_to_post" %in% names(omxGetParameters(mB)))
+	expect_true("err_pre" %in% names(omxGetParameters(mB)))
+	expect_true("err_post" %in% names(omxGetParameters(mB)))
+	ext = umx:::xmu_simplex_decomposition(mB)
+	bridgeRows = ext$arPaths$from == "p3" & ext$arPaths$to == "q1"
+	expect_true(any(bridgeRows))
+	expect_true(is.finite(ext$arPaths$beta[bridgeRows][1L]))
+
+	# Wiley: 3-wave pre domain collapses to constant error; post domain keeps boundary equalities
+	mW = umxSTARTS(selDVs = sel, data = df, traitDomains = "post",
+		bridges = c(pre = "post"), error = "wiley", autoRun = FALSE)
+	expect_equal(mW$S$labels["p1", "p1"], mW$S$labels["p3", "p3"])
+	expect_equal(mW$S$labels["q1", "q1"], mW$S$labels["q2", "q2"])
+	expect_equal(mW$S$labels["q3", "q3"], mW$S$labels["q4", "q4"])
+	expect_false(mW$S$labels["q1", "q1"] == mW$S$labels["q3", "q3"])
+
+	# Bridges also work on umxSimplexQ; invalid bridges error informatively
+	mQS2 = umxSimplexQ(selDVs = sel, data = df, bridges = c(pre = "post"), autoRun = FALSE)
+	expect_true("ar_bridge_pre_to_post" %in% names(omxGetParameters(mQS2)))
+	expect_error(umxSTARTS(selDVs = sel, data = df, traitDomains = "post",
+		bridges = c(pre = "nope"), autoRun = FALSE), "not in selDVs")
+	expect_error(umxSTARTS(selDVs = sel, data = df, traitDomains = "post",
+		bridges = c(pre = "pre"), autoRun = FALSE), "must differ")
+})
+
+
+test_that("umxSTARTSDropTraits preserves post-build edits and bridges (matrix surgery)", {
+	set.seed(22)
+	n = 300
+	sChain = matrix(0, n, 7)
+	sChain[, 1] = rnorm(n, 0, sqrt(0.5))
+	for (t in 2:7) {
+		sChain[, t] = 0.65 * sChain[, t - 1] + rnorm(n, 0, sqrt(0.3))
+	}
+	traitPost = rnorm(n, 0, 0.5)
+	df = data.frame(
+		p1 = sChain[, 1] + rnorm(n, 0, 0.45), p2 = sChain[, 2] + rnorm(n, 0, 0.45),
+		p3 = sChain[, 3] + rnorm(n, 0, 0.45),
+		q1 = traitPost + sChain[, 4] + rnorm(n, 0, 0.3),
+		q2 = traitPost + sChain[, 5] + rnorm(n, 0, 0.3),
+		q3 = traitPost + sChain[, 6] + rnorm(n, 0, 0.3),
+		q4 = traitPost + sChain[, 7] + rnorm(n, 0, 0.3)
+	)
+	sel = list(pre = c("p1", "p2", "p3"), post = c("q1", "q2", "q3", "q4"))
+	mB = umxSTARTS(selDVs = sel, data = df, traitDomains = "post",
+		bridges = c(pre = "post"), autoRun = TRUE, tryHard = "no")
+
+	# Post-build edits: an added fixed lag path and a fixed error variance
+	mEdit = OpenMx::mxModel(mB, umxPath(from = "s_p1", to = "s_q1", fixedAt = 0, labels = "lagx_fixed"))
+	mEdit = umxModify(mEdit, "err_pre", value = 0.21)
+	mEditRun = OpenMx::mxRun(mEdit, silent = TRUE)
+	expect_equal(mEditRun$output$status$code, 0L)
+
+	mQS = umxSTARTSDropTraits(mEditRun, autoRun = TRUE, tryHard = "no")
+	expect_true(inherits(mQS, "MxModelSimplexQ"))
+	expect_true(is(mQS, "MxRAMModel"))
+	expect_equal(mQS$output$status$code, 0L)
+	expect_false(any(grepl("^trait_", rownames(mQS$A$values))))
+	expect_false(any(grepl("^trait_", mQS@latentVars)))
+	expect_true("lagx_fixed" %in% mQS$A$labels)
+	expect_equal(mQS$S$labels["p1", "p1"], "err_pre")
+	expect_false(mQS$S$free["p1", "p1"])
+	expect_equal(as.numeric(mQS$S$values["p1", "p1"]), 0.21)
+	expect_true("ar_bridge_pre_to_post" %in% names(omxGetParameters(mQS)))
+	expect_equal(mQS@spec$bridges, c(pre = "post"))
+	expect_false(mQS@spec$traits)
+	expect_equal(length(mQS@spec$traitDomains), 0L)
+	expect_true(mQS$output$Minus2LogLikelihood >= mEditRun$output$Minus2LogLikelihood - 1e-6)
+
+	# Unrun nested model reports not-run, then fits cleanly
+	mQS0 = umxSTARTSDropTraits(mEditRun, autoRun = FALSE)
+	expect_true(inherits(mQS0, "MxModelSimplexQ"))
+	expect_false(umx_has_been_run(mQS0))
+	mQS0run = OpenMx::mxRun(mQS0, silent = TRUE)
+	expect_equal(mQS0run$output$status$code, 0L)
+})
+
+
+test_that("mxModel() and umxModify() preserve MxModelSimplexQ class and spec slot", {
+	set.seed(31)
+	n = 100
+	df = data.frame(y1 = rnorm(n), y2 = rnorm(n), y3 = rnorm(n), y4 = rnorm(n))
+	m = umxSimplexQ(selDVs = c("y1", "y2", "y3", "y4"), data = df, autoRun = FALSE)
+	spec0 = m@spec
+	mPath = OpenMx::mxModel(m, umxPath(from = "s_y1", to = "s_y3", fixedAt = 0, labels = "lag2_fixed"))
+	expect_true(inherits(mPath, "MxModelSimplexQ"))
+	expect_true(is(mPath, "MxRAMModel"))
+	expect_equal(mPath@spec, spec0)
+	errLab = grep("^err_", names(omxGetParameters(m)), value = TRUE)[1L]
+	mMod = umxModify(m, errLab, value = 0.123)
+	expect_true(inherits(mMod, "MxModelSimplexQ"))
+	expect_true(is(mMod, "MxRAMModel"))
+	expect_equal(mMod@spec, spec0)
+	expect_equal(mMod$S$labels["y1", "y1"], errLab)
+	expect_equal(as.numeric(mMod$S$values["y1", "y1"]), 0.123)
+})
