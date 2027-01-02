@@ -2883,7 +2883,9 @@ xmu_genomicmx_binary_url <- function(tag = "genomicmx", verbose = getOption("umx
 	} else {
 		extOk = grepl("\\.tgz$", names, ignore.case = TRUE)
 		# accept legacy .tar.gz as fallback for older Linux assets
-		extOk = extOk | (!isWin && !isMac && grepl("\\.tar\\.gz$", names, ignore.case = TRUE))
+		if (!isWin && !isMac) {
+			extOk = extOk | grepl("\\.tar\\.gz$", names, ignore.case = TRUE)
+		}
 	}
 	candidate = isOpenMx & extOk
 	if (!any(candidate)) {
