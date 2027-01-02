@@ -91,7 +91,7 @@ classic Kenny-Zautra scaling). Traits, \code{g}, and states are mutually
 orthogonal. State and error identification follows \code{\link[=umxSimplexQ]{umxSimplexQ()}}:
 \code{s -> y} loadings fixed at 1, free state/innovation variances, constant
 or Wiley-Wiley occasion errors, latent means 0, observed means free.
-At least 4 waves per domain are required.
+Trait domains need at least 4 waves; other domains at least 3.
 }
 \examples{
 \dontrun{

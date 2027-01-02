@@ -648,7 +648,6 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 		bridges = NULL) {
 	error = match.arg(error)
 	traitLoading = match.arg(traitLoading)
-	xmu_simplexQ_check(selDVsList = selDVsList, data = data, traits = traits, g = g, traitDomains = traitDomains)
 	if (traits) {
 		if (length(traitDomains) == 0L) traitDomains = names(selDVsList)
 		unknownDomains = setdiff(traitDomains, names(selDVsList))
@@ -658,6 +657,7 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 	} else {
 		traitDomains = character(0)
 	}
+	xmu_simplexQ_check(selDVsList = selDVsList, data = data, traits = traits, g = g, traitDomains = traitDomains)
 	if (length(bridges) > 0L) {
 		if (!is.character(bridges) || is.null(names(bridges)) || anyNA(names(bridges)) || anyNA(bridges) ||
 			any(!nzchar(names(bridges))) || any(!nzchar(bridges))) {
@@ -743,9 +743,11 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 	# Directed cross-domain bridges (e.g. instrument swap split into two domains)
 	for (bIdx in seq_along(bridges)) {
 		fromDomain = names(bridges)[bIdx]
-		toDomain = bridges[bIdx]
-		fromState = paste0("s_", selDVsList[[fromDomain]][length(selDVsList[[fromDomain]])])
-		toState = paste0("s_", selDVsList[[toDomain]][1L])
+		toDomain = unname(bridges[bIdx])
+		fromIndicators = selDVsList[[fromDomain]]
+		toIndicators = selDVsList[[toDomain]]
+		fromState = paste0("s_", fromIndicators[length(fromIndicators)])
+		toState = paste0("s_", toIndicators[1L])
 		paths[[length(paths) + 1L]] = umxPath(fromState, to = toState,
 			values = 0.7, labels = paste0("ar_bridge_", fromDomain, "_to_", toDomain),
 			lbound = arLbound, ubound = arUbound)
@@ -892,7 +894,7 @@ umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
 #' orthogonal. State and error identification follows [umxSimplexQ()]:
 #' `s -> y` loadings fixed at 1, free state/innovation variances, constant
 #' or Wiley-Wiley occasion errors, latent means 0, observed means free.
-#' At least 4 waves per domain are required.
+#' Trait domains need at least 4 waves; other domains at least 3.
 #'
 #' @param name The name of the model (defaults to `"STARTS"`).
 #' @param selDVs Indicator columns in `data`, wave-ordered within domain:
@@ -1062,7 +1064,7 @@ umxSTARTSDropTraits <- function(model, data = NULL,
 	newSpec$traitDomains = character(0)
 	qsModel@spec = newSpec
 	class(qsModel) = "MxModelSimplexQ"
-	qsModel@data@observed = data[, selVars, drop = FALSE]
+	qsModel@data = OpenMx::mxData(observed = data[, selVars, drop = FALSE], type = "raw")
 	# Fresh empty output: surgery invalidates the STARTS run stored in the model
 	qsModel@output = OpenMx::mxModel(paste0(model@name, "_QS_template"))@output
 	qsModel = xmu_safe_run_summary(qsModel, autoRun = autoRun, tryHard = tryHard)
@@ -1140,9 +1142,11 @@ xmu_simplex_decomposition <- function(model) {
 	if (length(spec$bridges) > 0L) {
 		for (bIdx in seq_along(spec$bridges)) {
 			fromDomain = names(spec$bridges)[bIdx]
-			toDomain = spec$bridges[bIdx]
-			fromInd = spec$selDVs[[fromDomain]][length(spec$selDVs[[fromDomain]])]
-			toInd = spec$selDVs[[toDomain]][1L]
+			toDomain = unname(spec$bridges[bIdx])
+			fromIndicators = spec$selDVs[[fromDomain]]
+			toIndicators = spec$selDVs[[toDomain]]
+			fromInd = fromIndicators[length(fromIndicators)]
+			toInd = toIndicators[1L]
 			fromState = paste0("s_", fromInd)
 			toState = paste0("s_", toInd)
 			betaStd = getStd("A", toState, fromState)

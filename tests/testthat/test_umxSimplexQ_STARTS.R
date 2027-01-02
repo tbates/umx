@@ -334,3 +334,51 @@ test_that("mxModel() and umxModify() preserve MxModelSimplexQ class and spec slo
 	expect_equal(mMod$S$labels["y1", "y1"], errLab)
 	expect_equal(as.numeric(mMod$S$values["y1", "y1"]), 0.123)
 })
+
+
+test_that("edge cases: DropTraits numObs follows supplied data; traitDomains = character(0) resolves pre-check", {
+	set.seed(41)
+	n = 200
+	sa = matrix(0, n, 4)
+	sa[, 1] = rnorm(n, 0, sqrt(0.5))
+	for (t in 2:4) {
+		sa[, t] = 0.7 * sa[, t - 1] + rnorm(n, 0, sqrt(0.3))
+	}
+	sb = matrix(0, n, 3)
+	sb[, 1] = rnorm(n, 0, sqrt(0.5))
+	for (t in 2:3) {
+		sb[, t] = 0.6 * sb[, t - 1] + rnorm(n, 0, sqrt(0.3))
+	}
+	traitA = rnorm(n, 0, 0.5)
+	df200 = data.frame(
+		a1 = traitA + sa[, 1] + rnorm(n, 0, sqrt(0.2)),
+		a2 = traitA + sa[, 2] + rnorm(n, 0, sqrt(0.2)),
+		a3 = traitA + sa[, 3] + rnorm(n, 0, sqrt(0.2)),
+		a4 = traitA + sa[, 4] + rnorm(n, 0, sqrt(0.2)),
+		b1 = sb[, 1] + rnorm(n, 0, sqrt(0.2)),
+		b2 = sb[, 2] + rnorm(n, 0, sqrt(0.2)),
+		b3 = sb[, 3] + rnorm(n, 0, sqrt(0.2))
+	)
+	m = umxSTARTS(selDVs = list(a = c("a1", "a2", "a3", "a4"), b = c("b1", "b2", "b3")),
+		data = df200, traitDomains = "a", autoRun = TRUE, tryHard = "no")
+	expect_equal(m@data@numObs, 200L)
+
+	# Supplied 120-row data: observed and numObs both follow the new data
+	df120 = df200[1:120, ]
+	mQS = umxSTARTSDropTraits(m, data = df120, autoRun = FALSE)
+	expect_equal(nrow(mQS@data@observed), 120L)
+	expect_equal(mQS@data@numObs, 120L)
+	mQSrun = OpenMx::mxRun(mQS, silent = TRUE)
+	expect_equal(mQSrun$output$status$code, 0L)
+	expect_true(is.finite(mQSrun$output$Minus2LogLikelihood))
+
+	# Explicit character(0) means all domains: the 3-wave domain is a trait domain and errors
+	expect_error(umxSTARTS(selDVs = list(a = c("a1", "a2", "a3"), b = c("b1", "b2", "b3", "a4")),
+		data = df200, traitDomains = character(0), autoRun = FALSE), "at least 4 waves")
+
+	# Naming only b as trait domain lets the 3-wave a domain pass as non-trait
+	mOk = umxSTARTS(selDVs = list(a = c("a1", "a2", "a3"), b = c("b1", "b2", "b3", "a4")),
+		data = df200, traitDomains = "b", autoRun = FALSE)
+	expect_true(inherits(mOk, "MxModelSTARTS"))
+	expect_equal(mOk@spec$traitDomains, "b")
+})
