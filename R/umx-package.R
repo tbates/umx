@@ -323,7 +323,10 @@ utils::globalVariables(c(
 	# Used in umxNLCFA (mxAlgebra NSE symbols and ggplot2 aes mappings)
 	'W', 'onesQ', 'm0Const', 'epsG', 'shEps', 'muY', 'sdY',
 	'gGrid', 'yGrid', 'uGrid', 'shU', 'chU',
-	'gVal', 'yVal', 'curveType', 'indicator'
+	'gVal', 'yVal', 'curveType', 'indicator',
+
+	# Used in xmu_plot_variance_decomposition (ggplot2 aes mappings)
+	'wave', 'pct', 'component'
 	
 ))
 

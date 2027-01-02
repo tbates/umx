@@ -40,8 +40,10 @@ tmp = tempdir()
 umx_file_base(me = "/nonexistent/mac/path", you = tmp)
 umx_file_base(me = tmp, you = "C:/nonexistent/pc/path", file = "out.csv", mustExist = FALSE)
 \dontrun{
-base = umx_file_base(me = "~/bin/ica/papers/Bardach", you = "/home/sandbox/workspace/paper3_bardach")
-fn   = umx_file_base(me = "~/bin/ica/papers/Bardach", you = "C:/Users/alex/Bardach", file = "data/data.csv")
+base = umx_file_base(me = "~/bin/ica/papers/Bardach",
+  you = "/home/sandbox/workspace/paper3_bardach")
+fn   = umx_file_base(me = "~/bin/ica/papers/Bardach",
+  you = "C:/Users/alex/Bardach", file = "data/data.csv")
 }
 }
 \references{

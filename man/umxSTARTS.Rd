@@ -44,8 +44,9 @@ at 1, trait variance free).}
 \item{traitDomains}{Character vector naming the domains that receive a
 permanent trait (default \code{NULL}: all domains).}
 
-\item{arLbound, }{arUbound Lower/upper bounds for lag-1 AR paths
-(defaults 0 and 0.999).}
+\item{arLbound}{Lower bound for lag-1 AR paths (default 0).}
+
+\item{arUbound}{Upper bound for lag-1 AR paths (default 0.999).}
 
 \item{traitLbound}{Lower bound for trait loadings in \code{"equal"} mode
 (default 0).}

@@ -468,6 +468,7 @@ plot.MxModelSimplex <- umxPlotSimplex
 #' and re-evaluation, `diag(ACE)` is 1 at every wave.
 #'
 #' @param model an [umxSimplex()] model to standardize (single model or list)
+#' @param ... Other options (unused; present for generic consistency).
 #' @return - Standardized model (or list of standardized models)
 #' @export
 #' @seealso - [umxSimplex()]
@@ -481,7 +482,7 @@ plot.MxModelSimplex <- umxPlotSimplex
 #'        dzData = dzData, mzData = mzData, tryHard = "yes")
 #' mStd = xmu_standardize_Simplex(m1)
 #' }
-xmu_standardize_Simplex <- function(model) {
+xmu_standardize_Simplex <- function(model, ...) {
 	if (typeof(model) == "list") {
 		out = list()
 		for (i in seq_along(model)) {
@@ -629,7 +630,8 @@ xmu_simplexQ_check <- function(selDVsList, data, traits = FALSE, g = FALSE, trai
 #' @param traitLoading `"equal"` (one free loading per trait domain, shared
 #'   across waves, trait variance 1) or `"fixed"` (loadings fixed at 1,
 #'   trait variance free).
-#' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths.
+#' @param arLbound Lower bound for lag-1 AR paths (default 0).
+#' @param arUbound Upper bound for lag-1 AR paths (default 0.999).
 #' @param traitLbound Lower bound for trait loadings in `"equal"` mode.
 #' @param bridges Optional named character vector of directed domain pairs
 #'   `c(fromDomain = "toDomain")` adding one lag-1 AR path from the last
@@ -806,8 +808,8 @@ xmu_make_simplexQ_paths <- function(selDVsList, data, g = FALSE, traits = FALSE,
 #'   (default `FALSE`; needs at least 2 domains).
 #' @param error Occasion-error specification: `"constant"` (default) or
 #'   `"wiley"` (Wiley-Wiley boundary equalities).
-#' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths
-#'   (defaults 0 and 0.999).
+#' @param arLbound Lower bound for lag-1 AR paths (default 0).
+#' @param arUbound Upper bound for lag-1 AR paths (default 0.999).
 #' @param bridges Optional named character vector of directed domain pairs
 #'   `c(fromDomain = "toDomain")` adding one lag-1 AR path from the last
 #'   latent state of `fromDomain` to the first latent state of `toDomain`
@@ -911,8 +913,8 @@ umxSimplexQ <- function(name = "simplexQ", selDVs, data, g = FALSE,
 #'   at 1, trait variance free).
 #' @param traitDomains Character vector naming the domains that receive a
 #'   permanent trait (default `NULL`: all domains).
-#' @param arLbound, arUbound Lower/upper bounds for lag-1 AR paths
-#'   (defaults 0 and 0.999).
+#' @param arLbound Lower bound for lag-1 AR paths (default 0).
+#' @param arUbound Upper bound for lag-1 AR paths (default 0.999).
 #' @param traitLbound Lower bound for trait loadings in `"equal"` mode
 #'   (default 0).
 #' @param bridges Optional named character vector of directed domain pairs

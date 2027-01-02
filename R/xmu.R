@@ -236,21 +236,16 @@ xmu_show_fit_or_comparison <- function(model, comparison = NULL, digits = 2) {
 	}		
 }
 
-#' Generate reference models safely across OpenMx versions
+#' Test whether a model is a double-entry (censored) model
 #'
 #' @description
-#' `xmu_mxRefModels` wraps [OpenMx::mxRefModels()], conditionally passing `beginMessage`
-#' and `silent` parameters only if supported by the installed version of `OpenMx`.
+#' `xmu_is_double_entry_model` returns `TRUE` for models carrying double-entry
+#' censored data: `MxModelACE_DE`, `MxModelCP_DE`, or `MxModelIP_DE` models, models
+#' with a `umxDE` attribute, models whose observed data carry a `umxDoubleEntry`
+#' attribute, or models with any double-entry submodel.
 #'
-#' @param x An [OpenMx::mxModel()] to generate reference models for.
-#' @param run Logical. Whether to run the reference models (default = TRUE).
-#' @param ... Extra arguments passed to modern [OpenMx::mxRefModels()].
-#' @param beginMessage Logical. Whether to show `Running Saturated...` messages (default = FALSE).
-#' @param silent Logical. Whether to run reference models silently (default = FALSE).
-#' @param distribution passed along
-#' @param equateThresholds passed along
-#' @return - Reference models list
-#' @importFrom methods formalArgs
+#' @param model An [OpenMx::mxModel()] (or submodel) to test.
+#' @return Logical scalar: `TRUE` if `model` or any submodel is a double-entry model, otherwise `FALSE`.
 #' @export
 #' @family xmu internal not for end user
 xmu_is_double_entry_model <- function(model) {
@@ -302,6 +297,23 @@ xmu_require_unit_refmodels <- function(where = "This feature", multigroup = FALS
 	invisible(TRUE)
 }
 
+#' Generate reference models safely across OpenMx versions
+#'
+#' @description
+#' `xmu_mxRefModels` wraps [OpenMx::mxRefModels()], conditionally passing `beginMessage`
+#' and `silent` parameters only if supported by the installed version of `OpenMx`.
+#'
+#' @param x An [OpenMx::mxModel()] to generate reference models for.
+#' @param run Logical. Whether to run the reference models (default = FALSE).
+#' @param ... Extra arguments passed to modern [OpenMx::mxRefModels()].
+#' @param beginMessage Logical. Whether to show `Running Saturated...` messages (default = FALSE).
+#' @param silent Logical. Whether to run reference models silently (default = FALSE).
+#' @param distribution passed along
+#' @param equateThresholds passed along
+#' @return - Reference models list
+#' @importFrom methods formalArgs
+#' @export
+#' @family xmu internal not for end user
 xmu_mxRefModels <- function(x, run = FALSE, ..., beginMessage = FALSE, silent = FALSE, distribution = "default", equateThresholds = TRUE){
 	if (xmu_is_double_entry_model(x)) {
 		isMulti = inherits(x$fitfunction, "MxFitFunctionMultigroup")

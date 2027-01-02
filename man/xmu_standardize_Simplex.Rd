@@ -4,10 +4,12 @@
 \alias{xmu_standardize_Simplex}
 \title{Standardize a twin simplex model}
 \usage{
-xmu_standardize_Simplex(model)
+xmu_standardize_Simplex(model, ...)
 }
 \arguments{
 \item{model}{an \code{\link[=umxSimplex]{umxSimplex()}} model to standardize (single model or list)}
+
+\item{...}{Other options (unused; present for generic consistency).}
 }
 \value{
 \itemize{

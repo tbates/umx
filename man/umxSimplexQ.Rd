@@ -34,8 +34,9 @@ different numbers of waves (minimum 3).}
 \item{error}{Occasion-error specification: \code{"constant"} (default) or
 \code{"wiley"} (Wiley-Wiley boundary equalities).}
 
-\item{arLbound, }{arUbound Lower/upper bounds for lag-1 AR paths
-(defaults 0 and 0.999).}
+\item{arLbound}{Lower bound for lag-1 AR paths (default 0).}
+
+\item{arUbound}{Upper bound for lag-1 AR paths (default 0.999).}
 
 \item{bridges}{Optional named character vector of directed domain pairs
 \code{c(fromDomain = "toDomain")} adding one lag-1 AR path from the last

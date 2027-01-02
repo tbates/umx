@@ -94,6 +94,7 @@ Other xmu internal not for end user:
 \code{\link[=xmu_make_simplexQ_paths]{xmu_make_simplexQ_paths()}},
 \code{\link[=xmu_match.arg]{xmu_match.arg()}},
 \code{\link[=xmu_match_fiml_moments]{xmu_match_fiml_moments()}},
+\code{\link[=xmu_mxRefModels]{xmu_mxRefModels()}},
 \code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
 \code{\link[=xmu_nlcfa_copy_starts]{xmu_nlcfa_copy_starts()}},
 \code{\link[=xmu_nlcfa_diagnostics]{xmu_nlcfa_diagnostics()}},

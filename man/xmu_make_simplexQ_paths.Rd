@@ -38,7 +38,9 @@ variance per domain) or \code{"wiley"} (Wiley-Wiley boundary equalities).}
 across waves, trait variance 1) or \code{"fixed"} (loadings fixed at 1,
 trait variance free).}
 
-\item{arLbound, }{arUbound Lower/upper bounds for lag-1 AR paths.}
+\item{arLbound}{Lower bound for lag-1 AR paths (default 0).}
+
+\item{arUbound}{Upper bound for lag-1 AR paths (default 0.999).}
 
 \item{traitLbound}{Lower bound for trait loadings in \code{"equal"} mode.}
 
@@ -133,6 +135,7 @@ Other xmu internal not for end user:
 \code{\link[=xmu_match.arg]{xmu_match.arg()}},
 \code{\link[=xmu_match_fiml_moments]{xmu_match_fiml_moments()}},
 \code{\link[=xmu_mxData_summary]{xmu_mxData_summary()}},
+\code{\link[=xmu_mxRefModels]{xmu_mxRefModels()}},
 \code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
 \code{\link[=xmu_nlcfa_copy_starts]{xmu_nlcfa_copy_starts()}},
 \code{\link[=xmu_nlcfa_diagnostics]{xmu_nlcfa_diagnostics()}},

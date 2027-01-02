@@ -95,6 +95,7 @@ Other xmu internal not for end user:
 \code{\link[=xmu_match.arg]{xmu_match.arg()}},
 \code{\link[=xmu_match_fiml_moments]{xmu_match_fiml_moments()}},
 \code{\link[=xmu_mxData_summary]{xmu_mxData_summary()}},
+\code{\link[=xmu_mxRefModels]{xmu_mxRefModels()}},
 \code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
 \code{\link[=xmu_nlcfa_diagnostics]{xmu_nlcfa_diagnostics()}},
 \code{\link[=xmu_nlcfa_gh_quadrature]{xmu_nlcfa_gh_quadrature()}},

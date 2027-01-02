@@ -1890,8 +1890,10 @@ umx_open <- function(filepath = getwd()) {
 #' umx_file_base(me = "/nonexistent/mac/path", you = tmp)
 #' umx_file_base(me = tmp, you = "C:/nonexistent/pc/path", file = "out.csv", mustExist = FALSE)
 #' \dontrun{
-#' base = umx_file_base(me = "~/bin/ica/papers/Bardach", you = "/home/sandbox/workspace/paper3_bardach")
-#' fn   = umx_file_base(me = "~/bin/ica/papers/Bardach", you = "C:/Users/alex/Bardach", file = "data/data.csv")
+#' base = umx_file_base(me = "~/bin/ica/papers/Bardach",
+#'   you = "/home/sandbox/workspace/paper3_bardach")
+#' fn   = umx_file_base(me = "~/bin/ica/papers/Bardach",
+#'   you = "C:/Users/alex/Bardach", file = "data/data.csv")
 #' }
 umx_file_base <- function(me = "", you = "", ..., file = NULL, mustExist = TRUE, normalize = FALSE) {
 	extra = list(...)
@@ -2680,7 +2682,7 @@ install.OpenMx <- function(loc = c("GenomicMx", "open GenomicMx release page", "
 				} else {
 					utils::packageVersion(pkg, lib.loc = lib)
 				}
-			}, error = function(e) package_version("0"))
+			}, error = function(e) package_version("0.0"))
 			if (haveVer < needVer) {
 				message(pkg, " ", haveVer, " is below ", needVer, ". Installing current CRAN ", pkg, "...")
 				if (missing(lib)) {

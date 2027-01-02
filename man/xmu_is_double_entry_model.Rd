@@ -2,33 +2,21 @@
 % Please edit documentation in R/xmu.R
 \name{xmu_is_double_entry_model}
 \alias{xmu_is_double_entry_model}
-\title{Generate reference models safely across OpenMx versions}
+\title{Test whether a model is a double-entry (censored) model}
 \usage{
 xmu_is_double_entry_model(model)
 }
 \arguments{
-\item{x}{An \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}} to generate reference models for.}
-
-\item{run}{Logical. Whether to run the reference models (default = TRUE).}
-
-\item{...}{Extra arguments passed to modern \code{\link[OpenMx:mxRefModels]{OpenMx::mxRefModels()}}.}
-
-\item{beginMessage}{Logical. Whether to show \verb{Running Saturated...} messages (default = FALSE).}
-
-\item{silent}{Logical. Whether to run reference models silently (default = FALSE).}
-
-\item{distribution}{passed along}
-
-\item{equateThresholds}{passed along}
+\item{model}{An \code{\link[OpenMx:mxModel]{OpenMx::mxModel()}} (or submodel) to test.}
 }
 \value{
-\itemize{
-\item Reference models list
-}
+Logical scalar: \code{TRUE} if \code{model} or any submodel is a double-entry model, otherwise \code{FALSE}.
 }
 \description{
-\code{xmu_mxRefModels} wraps \code{\link[OpenMx:mxRefModels]{OpenMx::mxRefModels()}}, conditionally passing \code{beginMessage}
-and \code{silent} parameters only if supported by the installed version of \code{OpenMx}.
+\code{xmu_is_double_entry_model} returns \code{TRUE} for models carrying double-entry
+censored data: \code{MxModelACE_DE}, \code{MxModelCP_DE}, or \code{MxModelIP_DE} models, models
+with a \code{umxDE} attribute, models whose observed data carry a \code{umxDoubleEntry}
+attribute, or models with any double-entry submodel.
 }
 \seealso{
 Other xmu internal not for end user:
@@ -103,6 +91,7 @@ Other xmu internal not for end user:
 \code{\link[=xmu_match.arg]{xmu_match.arg()}},
 \code{\link[=xmu_match_fiml_moments]{xmu_match_fiml_moments()}},
 \code{\link[=xmu_mxData_summary]{xmu_mxData_summary()}},
+\code{\link[=xmu_mxRefModels]{xmu_mxRefModels()}},
 \code{\link[=xmu_name_from_lavaan_str]{xmu_name_from_lavaan_str()}},
 \code{\link[=xmu_nlcfa_copy_starts]{xmu_nlcfa_copy_starts()}},
 \code{\link[=xmu_nlcfa_diagnostics]{xmu_nlcfa_diagnostics()}},
