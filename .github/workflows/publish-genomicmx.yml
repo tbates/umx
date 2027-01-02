@@ -16,21 +16,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Linux pinned to ubuntu-22.04 (glibc 2.35) so binaries load on
+          # Debian 12 / Ubuntu 22.04+; oldrel leg publishes R 4.5 assets
+          # alongside release (R 4.6) for installs on the previous R.
+          - os: ubuntu-22.04
             display: Linux
+            r: release
+          - os: ubuntu-22.04
+            display: Linux
+            r: oldrel
           - os: windows-latest
             display: Windows
+            r: release
           - os: macos-latest
             display: macOS-arm64
+            r: release
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout umx (workflow host)
         uses: actions/checkout@v5
 
-      - name: Set up R (release)
+      - name: Set up R (${{ matrix.r }})
         uses: r-lib/actions/setup-r@v2
         with:
-          r-version: 'release'
+          r-version: ${{ matrix.r }}
           use-public-rspm: true
 
       - name: Install macOS OpenMP headers (mac.r-project.org)
@@ -260,7 +269,7 @@ jobs:
       - name: Upload artifact for release
         uses: actions/upload-artifact@v4
         with:
-          name: genomicmx-${{ matrix.display }}
+          name: genomicmx-${{ matrix.display }}-R${{ matrix.r }}
           path: dist/*
           if-no-files-found: error
 
